@@ -35,6 +35,18 @@ lost is still a push, and the mirror catches up on the next one.
 Any local user on server3 who can reach :7804 could post a `git.push`, as
 with chat: the trust is the machine's (field/chat.wisp, top).
 
+**Its parent (experiment 0252).** node-chat gives each `git.push` exactly one
+parent: the previous `git.push` of the same repo and ref that this node holds,
+in `git/<repo>` and signed by its own key. So each ref's pushes form one line,
+master's included, and what hangs off a push (its deploy requests, 0184) hangs
+off that line. The node finds the parent itself: a parent the pusher sends is
+ignored for a `git.push`, and a ref's first push, or one whose earlier push the
+node doesn't hold, has none (never a guess). It keeps the newest push id per
+repo and ref (`field/chat-git/<sha256 of "repo ref">`), checks it against the
+store before use, and otherwise reads `git/<repo>` for the newest push of that
+ref. The parent is an order, nothing more: no reader takes trust from it (the
+deploy runner's master check reads server3's repo, not parents).
+
 ## 3. Who reads it
 
 The desktop's mirror (`lib/git-mirror` in experiment) watches `git/` and,

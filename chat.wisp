@@ -9,6 +9,14 @@
 ;   post <len>\n<thread>\n<kind>\n<body>   -> "ok <len>\n<id>" or "err <len>\n<why>"
 ;   send <len>\n<thread>\n<kind>\n<parent ids, space-separated, or ->\n<body>
 ;
+; A git.push's parent is the node's own (SPEC-git 2, experiment 0252): the
+; previous git.push of the same repo and ref that this node holds, signed by its
+; key, so each ref's pushes are one line. Parents a pusher sends are ignored for
+; it; with no earlier push of that ref there is none, never a guess. The newest
+; push id per repo and ref is kept in field/chat-git/<sha256 of "repo ref">, and
+; checked against the store before use; missing or wrong, the repo's git/ scope
+; is read for the newest push of that ref.
+;
 ; In a send, lines "link blob <sha256> <size> <type>" right after the parents
 ; become the event's links (SPEC-node 7.1); each blob must already be in this
 ; node's store (field-blob-put), so a peer can always fetch what it names.
@@ -166,6 +174,40 @@
             (if (= (link-ok? l) 0) (list)
               (take-links (substring s (+ j 1) (string-len s)) (list-push acc (substring l 5 (string-len l)))))))))))
 
+  ; ── a git.push's parent: the previous push of its repo and ref (0252) ───────
+  ; the value of header line "<key> <value>" in a body, or ""
+  (define body-hdr (lambda (body key)
+    (let (s (string-append "\n" body))
+      (let (i (find-sub s (string-append "\n" key " ") 0))
+        (if (< i 0) ""
+          (let (v (+ i (+ (string-len key) 2)))
+            (let (j (string-index s b-nl v)) (substring s v (if (< j 0) (string-len s) j)))))))))
+  (define node-pub (lambda ()
+    (match (fs-read-text "field/node") ((err e) "")
+      ((ok n) (match (key-public n) ((ok p) p) ((err e) ""))))))
+  (define git-last-path (lambda (repo ref) (string-append "field/chat-git/" (sha256 (string-append repo " " ref)))))
+  ; 1 if id is a git.push of repo's ref, in git/<repo>, signed by this node's key
+  (define push-of? (lambda (id repo ref)
+    (let (e (field-read FIELD id))
+      (if (< (length e) 9) 0
+        (if (and (string=? (list-get e 4) "git.push") (string=? (list-get e 3) (string-append "git/" repo))
+                 (string=? (list-get e 2) (node-pub))
+                 (string=? (body-hdr (list-get e 8) "repo") repo) (string=? (body-hdr (list-get e 8) "ref") ref))
+          1 0)))))
+  ; every git.push id in git/<repo>, oldest first, a page at a time
+  (define push-ids (lambda (repo cursor acc guard)
+    (let (r (field-scope-after FIELD cursor (string-append "git/" repo) "git.push"))
+      (let (acc2 (fold (lambda (a w) (if (< 1 (length w)) (list-push a (list-get w 1)) a)) acc (list-get r 1)))
+        (if (or (null? (list-get r 1)) (string=? (list-get r 0) cursor) (< guard 1)) acc2
+          (push-ids repo (list-get r 0) acc2 (- guard 1)))))))
+  (define newest-of (lambda (ids i repo ref)
+    (if (< i 0) "" (if (= (push-of? (list-get ids i) repo ref) 1) (list-get ids i) (newest-of ids (- i 1) repo ref)))))
+  ; the previous push of repo's ref this node holds, or ""
+  (define prev-push (lambda (repo ref)
+    (if (or (string=? repo "") (string=? ref "")) ""
+      (let (kept (match (fs-read-text (git-last-path repo ref)) ((ok t) t) ((err e) "")))
+        (if (and (= (string-len kept) 64) (= (push-of? kept repo ref) 1)) kept
+          (let (ids (push-ids repo "" (list) 200)) (newest-of ids (- (length ids) 1) repo ref)))))))
   (define parent-list (lambda (line)
     (if (string=? line "-") (list)
       (filter (lambda (w) (< 0 (string-len w))) (split line " ")))))
@@ -202,11 +244,18 @@
                     (if (< MAX-BODY (- (string-len p) (+ k 1))) (reply "err" "body over 16384 bytes")
                     (if (string=? (signer kind (substring p (+ k 1) (string-len p))) "")
                       (reply "err" (string-append "no key for from " (from-of (substring p (+ k 1) (string-len p))) " on this daemon (lib/chat ME id-new NAME)"))
-                    (let (r (field-post-to FIELD (signer kind (substring p (+ k 1) (string-len p))) (if (string=? (scope-for kind) "") (string-append "chat/" thread) thread) kind
-                                        (id-body kind thread (substring p (+ k 1) (string-len p)))
-                                        (if (= with-parents 0) (list) (parent-list (substring p (+ j 1) k)))
+                    (let (body (substring p (+ k 1) (string-len p)))
+                    (let (gp (if (string=? kind "git.push") (list (substring thread 4 (string-len thread)) (body-hdr body "ref")) (list)))
+                    (let (prev (if (null? gp) "" (prev-push (list-get gp 0) (list-get gp 1))))
+                    (let (r (field-post-to FIELD (signer kind body) (if (string=? (scope-for kind) "") (string-append "chat/" thread) thread) kind
+                                        (id-body kind thread body)
+                                        (if (not (null? gp)) (if (string=? prev "") (list) (list prev))
+                                          (if (= with-parents 0) (list) (parent-list (substring p (+ j 1) k))))
                                         links))
-                      (if (= (string-len r) 64) (reply "ok" r) (reply "err" r))))))))))))))))))
+                      (begin
+                        (if (and (not (null? gp)) (= (string-len r) 64))
+                          (begin (fs-mkdir "field/chat-git") (fs-write (git-last-path (list-get gp 0) (list-get gp 1)) r)) 0)
+                        (if (= (string-len r) 64) (reply "ok" r) (reply "err" r))))))))))))))))))))))
 
   ; Handle every complete request in buf -> what's left.
   (define drain (lambda (cid buf)
