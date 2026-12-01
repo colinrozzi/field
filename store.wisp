@@ -277,11 +277,22 @@
   ; In id/<name> (SPEC-id 1) the matching lines' keys are the registrars, and
   ; a registrar or any key the name has had may write; idmodel ignores what
   ; it may not do.
+  ;   grandfather <event id>   (0255) an event admitted under older rules that
+  ; today's refuse: admitted as if its author were a registrar of its scope, so
+  ; a new node rebuilds what the old ones hold (the protected names' first keys,
+  ; signed by the general id/ registrars before 0195 gave each its own line). An
+  ; id is a hash, so the line admits that one event and nothing new or
+  ; backdated; the list changes only with the rules (field-trust, colin's phone).
   (define IDS "field/ids")
   (define rule-matches (lambda (scope)
     (filter (lambda (r) (and (or (= (length r) 2) (and (= (length r) 4) (string=? (nth r 2) "before")))
+                             (not (string=? (nth r 0) "grandfather"))
                              (starts-with scope (nth r 0))))
             (map words (lines (read-or "field/rules" ""))))))
+  (define grandfathered? (lambda (id)
+    (if (null? (filter (lambda (r) (and (= (length r) 2) (string=? (nth r 0) "grandfather") (string=? (nth r 1) id)))
+                       (map words (lines (read-or "field/rules" "")))))
+      0 1)))
   (define best-rules (lambda (scope)
     (let (ms (rule-matches scope))
       (let (best (fold (lambda (n r) (if (< n (string-len (nth r 0))) (string-len (nth r 0)) n)) -1 ms))
@@ -303,12 +314,13 @@
                  (= (id-key-ok IDS (id-from (event-body e)) (event-author e) (event-time e)) 1)))))))
   (define may-write (lambda (e)
     (if (string=? (read-or "field/rules" "") "") 1
+      (if (= (grandfathered? (event-id e)) 1) 1
       (let (rs (best-rules (event-scope e)))
         (if (null? rs) 0
           (if (= (id-scope? (event-scope e)) 1)
             (if (= (protected? (event-scope e)) 1) (in-list? (event-author e) (registrars (event-scope e)))
               (id-may-write IDS (substring (event-scope e) 3 (string-len (event-scope e))) (event-author e) (registrars (event-scope e))))
-            (if (null? (filter (lambda (r) (admits r e)) rs)) 0 1)))))))
+            (if (null? (filter (lambda (r) (admits r e)) rs)) 0 1))))))))
 
   ; the parents in ps we do not hold, in order (a tail loop: 0088)
   (define missing-from (lambda (ps out)
@@ -333,7 +345,8 @@
               (fs-write-durable (string-append "field/unseen/" id) "")
               (store-file id sig text)
               (if (and (= (id-scope? (event-scope e)) 1) (= (starts-with (event-kind e) "id.") 1))
-                (id-apply IDS (event-scope e) (event-kind e) text (event-author e) (registrars (event-scope e)))
+                (id-apply IDS (event-scope e) (event-kind e) text (event-author e)
+                          (if (= (grandfathered? id) 1) (cons (event-author e) (registrars (event-scope e))) (registrars (event-scope e))))
                 "")
               (record-seen store (list id))
               id))))))))))))
