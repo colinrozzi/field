@@ -567,6 +567,12 @@ One call, `pull(name, remote, local, wants)`, dials both and repeats up to
    prefixes (an empty list wants everything): send the event file to the
    local node as `admit <sig> <len>\n<text>`, splitting the file at its
    first LF. Records not wanted are skipped.
+   WANTS is the pulling peer's own filter, **not access control**: the
+   serving node sends the whole page whatever the puller wants, so a peer
+   that wants less is a convenience, never a boundary. Keeping a scope from
+   a peer takes the gate or the serving node (`private/` is left out of
+   `pull`, 8). (peer.wisp before 2026-11-30 kept every scope for any
+   non-empty WANTS, field PR 41.)
 5. If the local node doesn't answer an admit (no reply, a short reply),
    stop with "copy failed" and **do not move the cursor**: the same page is
    tried again next time. If it answers `err` (a refusal), record the event
