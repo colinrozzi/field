@@ -37,6 +37,8 @@
 ; signed with id.<from> like chat (the runner counts only colin's and tova's);
 ; deploy.request, deploy.done and deploy.refused in deploy/<unit> (SPEC-deploy),
 ; signed by the runners' (never deploy/approve/: approvals are an approver's);
+; agent.start and agent.stop in host/<host> (experiment 0253: ask an agent host to start
+; or stop an agent), signed with id.<from> like chat; the host counts only its starters'.
 ; release.request and release.refused in release/<repo> (SPEC-release), signed by
 ; the runner's or the updater's identity (never release/approve/, which only an approver's key signs). pr.approve, pr.decline and pr.dismiss in pr/approve/<repo>
 ; (field/SPEC-pr.md), signed with id.<from> like chat: the rules say whose
@@ -82,7 +84,8 @@
                     "check.start" "check.result" "pr.approve" "pr.decline" "pr.dismiss" "system.ask" "system.answer"
                     "action.job" "action.start" "action.result" "action.rerun"
                     "deploy.request" "deploy.done" "deploy.refused" "release.request" "release.refused"
-                    "sm.new" "session.follow" "session.unfollow" "ticket.set" "ref.set" "pr.set" "msg") string=?)))
+                    "sm.new" "session.follow" "session.unfollow" "ticket.set" "ref.set" "pr.set" "msg"
+                    "agent.start" "agent.stop") string=?)))
 
   ; the scope prefix a kind outside chat/ needs ("" for a chat kind)
   (define scope-for (lambda (k)
@@ -99,7 +102,8 @@
                         (if (or (string=? k "release.request") (string=? k "release.refused")) "release/"
                           (if (string=? k "sm.new") "sm/"
                             (if (or (string=? k "session.follow") (string=? k "session.unfollow")) "sm/session/"
-                              (if (string=? k "ticket.set") "sm/ticket/" (if (string=? k "ref.set") "ref/" (if (string=? k "pr.set") "sm/pr/" ""))))))))))))))))))))
+                              (if (string=? k "ticket.set") "sm/ticket/" (if (string=? k "ref.set") "ref/" (if (string=? k "pr.set") "sm/pr/"
+                                (if (or (string=? k "agent.start") (string=? k "agent.stop")) "host/" "")))))))))))))))))))))
   ; id.* and git.push are signed by this node's own key. The rest by the
   ; key of the body's `from`, id.<from> (field/SPEC-id.md 5), or "" if this
   ; daemon holds none: the chat keys stopped at rules step C.
@@ -230,7 +234,7 @@
             (let (thread (substring p 0 i))
               (let (kind (substring p (+ i 1) j))
                 (if (or (= i 0) (<= 0 (string-index thread b-space))) (reply "err" "bad thread name")
-                  (if (not (kind-ok? kind)) (reply "err" "kind is chat.msg, chat.join, chat.leave, chat.branch, chat.set, chat.edit, mail.read, group.add, group.remove, group.open, doc.set, doc.edit, id.key, id.retire, git.push, run.propose, run.result, check.start, check.result, pr.approve, pr.decline, pr.dismiss, system.ask, system.answer, action.job, action.start, action.result, action.rerun, deploy.request, deploy.done, deploy.refused, release.request, release.refused, sm.new, session.follow, session.unfollow, ticket.set, ref.set, pr.set or msg")
+                  (if (not (kind-ok? kind)) (reply "err" "kind is chat.msg, chat.join, chat.leave, chat.branch, chat.set, chat.edit, mail.read, group.add, group.remove, group.open, doc.set, doc.edit, id.key, id.retire, git.push, run.propose, run.result, check.start, check.result, pr.approve, pr.decline, pr.dismiss, system.ask, system.answer, action.job, action.start, action.result, action.rerun, deploy.request, deploy.done, deploy.refused, release.request, release.refused, sm.new, session.follow, session.unfollow, ticket.set, ref.set, pr.set, msg, agent.start or agent.stop")
                   (if (or (= (in-scope? thread "run/approve/") 1) (or (= (in-scope? thread "deploy/approve/") 1) (= (in-scope? thread "release/approve/") 1))) (reply "err" "run/approve/, deploy/approve/ and release/approve/ take only events signed with an approver key")
                   (if (and (string=? kind "msg") (= (msg-ok? thread (substring p (+ k 1) (string-len p))) 0))
                     (reply "err" "msg goes in main, with no in, branch or re header: what it answers is its parent (0203)")
