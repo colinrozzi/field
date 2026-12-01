@@ -187,9 +187,10 @@
   (define has-prefix (lambda (s p)
     (if (< (string-len s) (string-len p)) 0 (string=? (substring s 0 (string-len p)) p))))
   ; wants: scope prefixes this machine keeps; an empty list keeps everything
-  (define wanted? (lambda (scope wants)
-    (if (null? wants) 1
-      (if (= (has-prefix scope (car wants)) 1) 1 (wanted? scope (cdr wants))))))
+  ; (until 2026-11-30 the end of a non-empty list counted as empty, so every scope was kept)
+  (define wanted? (lambda (scope wants) (if (null? wants) 1 (any-prefix scope wants))))
+  (define any-prefix (lambda (scope ps)
+    (if (null? ps) 0 (if (= (has-prefix scope (car ps)) 1) 1 (any-prefix scope (cdr ps))))))
 
   ; ── blobs ─────────────────────────────────────────────────────────────
   ; the sha256s an event file's "link blob <sha256> ..." lines name (they come
