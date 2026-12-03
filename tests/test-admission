@@ -77,6 +77,10 @@ case("the same author and scope, not listed", admit("b", "gf/x", "x.note", "new"
 case("a scope named 'grandfather' isn't opened", admit("b", "grandfather", "x.note", "x"), False)
 # the signature must be the author's over the event's id
 case("a signature by another key", admit("a", "open/x", "x.note", "forged", sign_as="b"), False)
+# the id is the sha256 of the whole text (sha-of), so a body changed under its original signature is
+# another event, whose id the signature doesn't cover (lux: grandfather lines hang on this)
+orig = make("a", "open/x", "x.note", "original")
+case("a body changed under the original signature", send((orig[0], orig[1], orig[2].replace("original", "ORIGINAL"))), False)
 for b in bad: print("FAIL", b)
 sys.exit(1 if bad else 0)
 PY

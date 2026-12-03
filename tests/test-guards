@@ -21,6 +21,9 @@ GUARDS = {
         ("(if (= (protected? (event-scope e)) 1)", "(if (= 0 1)"),
     "grandfather lines, one exact id each":
         ("(define grandfathered? (lambda (id)", "(define grandfathered? (lambda (id) 1))\n  (define grandfathered-kept? (lambda (id)"),
+    "the id as the sha256 of the whole text":
+        ("(define field-admit (lambda (store sig text)\n    (let (id (sha-of text))",
+         "(define field-admit (lambda (store sig text)\n    (let (id (sha-of (substring text 0 80)))"),
     "'before' deadlines":
         ("(< (str->num (event-time e)) (str->num (nth r 3)))", "(= 1 1)"),
 }
