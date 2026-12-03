@@ -24,6 +24,10 @@ jobs:
       - name: theater-repl, pinned
         run: |
           set -eu
+          # the pin may not be older than the wisp this field says it needs (WISP, one line)
+          need=$(tr -d '[:space:]' < WISP)
+          [ "$(printf '%s\n%s\n' "$need" "$THEATER_REPL_VERSION" | sort -V | head -1)" = "$need" ] \
+            || { echo "::error::the pinned theater-repl $THEATER_REPL_VERSION is older than WISP's $need"; exit 1; }
           url="https://github.com/colinrozzi/wisp/releases/download/$THEATER_REPL_VERSION/theater-repl-linux-x86_64"
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/theater-repl" "$url"
           size=$(stat -c %s "$RUNNER_TEMP/theater-repl")
