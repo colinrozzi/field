@@ -1,7 +1,7 @@
 ; serve-field.wisp — start a field store in this session, as a boot-list
 ; service. Set STORE and LISTEN for the machine.
-(require server "experiment/field/server.wisp")
-(require store "experiment/field/store.wisp")
+(require server "./server.wisp")
+(require store "./store.wisp")
 (define STORE "desktop")
 (define LISTEN "127.0.0.1:7800")
 (event-buffer 64)

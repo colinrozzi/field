@@ -1,3 +1,5 @@
+; NOT CORE (0268): a service or its reader, not the field's core library (event format, store,
+; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
 ; mailmodel.wisp — the mailbox of field/SPEC-mailbox.md, kept in files so a
 ; long-running reader (site/push.wisp) can add one event at a time. It
 ; passes field/vectors/mail/ (field/vectors/mail/run). Feed it every event in
@@ -20,8 +22,8 @@
 (module mailmodel
   (provide mail-add mail-box mail-unread mail-mark mail-to mail-members mail-start)
   (require list "std/list.wisp")
-  (require chatmodel "experiment/field/chatmodel.wisp")
-  (require groupmodel "experiment/field/groupmodel.wisp")
+  (require chatmodel "./chatmodel.wisp")
+  (require groupmodel "./groupmodel.wisp")
 
   (define b-nl (string-ref "\n" 0))
   (define b-space (string-ref " " 0))

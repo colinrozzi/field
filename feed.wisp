@@ -1,3 +1,5 @@
+; NOT CORE (0268): a service or its reader, not the field's core library (event format, store,
+; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
 ; feed.wisp — turn what the environment already reports into field events.
 ; Runs in its own session (a boot-list service), posting through client.wisp, so a
 ; stopped feed loses new events and nothing else.
@@ -14,7 +16,7 @@
 ; handler's result goes back to the host.
 (module feed
   (provide feed-message feed-connection feed-data FEED-LISTEN)
-  (require client "experiment/field/client.wisp")
+  (require client "./client.wisp")
   (require list "std/list.wisp")
   (require str "std/str.wisp")
 
@@ -59,7 +61,7 @@
   ; an agent's previous status after a restart, when LAST has forgotten it (tova, 15:59)
   (define newest-in (lambda (sc cursor last n)
     (if (= n 0) last
-      (let (r (field-scope-after FIELD cursor sc "agent."))
+      (let (r (field-scope-after (field-addr) cursor sc "agent."))
         (let (es (list-get r 1))
           (let (l2 (if (= (length es) 0) last (list-get (list-get es (- (length es) 1)) 1)))
             (if (= (list-get r 2) 1) (newest-in sc (list-get r 0) l2 (- n 1)) l2)))))))
@@ -100,7 +102,7 @@
   (define state-ok? (lambda (s) (member s (list "working" "idle" "waiting" "exited") string=?)))
   ; the parents: the previous status and the work, whichever are set
   (define agent-post (lambda (scope kind body prev work)
-    (field-post-to FIELD "agents" scope kind body
+    (field-post-to (field-addr) "agents" scope kind body
       (if (string=? prev "") (if (string=? work "") (list) (list work)) (if (string=? work "") (list prev) (list prev work))) (list))))
 
   (define post-any (lambda (line)

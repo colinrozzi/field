@@ -59,3 +59,30 @@ vectors/chat/run
 
 Starts its own daemon on a free port with a temporary root, so it never
 touches a running node.
+
+## The core library (0268)
+
+The field is a library other projects pin. Its **core** is the event format, the store
+(`store.wisp`, `idmodel.wisp`), the protocol and server (`server.wisp`), the peer
+(`peer.wisp`), the gate (`gate.wisp`), the rules (in the store) and the client (`client.wisp`).
+Everything else here (chat, docs and feed, and their readers chatmodel, docmodel, mailmodel,
+groupmodel and textmodel) is a service. It keeps working, is marked `NOT CORE (0268)`, and
+moves out with its service later.
+
+**Requiring it:** the modules require one another relatively (`./store.wisp`), so the field
+can sit anywhere under a daemon's root, or be required from a URL at a commit. That needs a
+theater-repl with relative requires: wisp #157, the first release after v0.1.49. A start file
+names only the module it serves, wherever the field is:
+
+    (require server "vendor/field/server.wisp")
+
+**Configuring it**, in the start file, before the module that uses it is required or serves:
+
+- `(require paths ".../paths.wisp") (field-dir-set! "sup-field")`: the store's directory
+  under the root (default `field`). Set once; a bad value or a second set refuses.
+- `(field-client-at "127.0.0.1:7820")`, from `client.wisp`: the node the client talks to
+  (default `FIELD`, 127.0.0.1:7800), set before the first post or read.
+- The node's and gate's listen addresses are already arguments: `field-serve NAME ADDR`,
+  `gate-serve ADDR`, and the gate's own key name is `gate-data`'s first argument.
+
+Neither setting is ever read from the store or from an event.

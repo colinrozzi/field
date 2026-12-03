@@ -60,6 +60,7 @@
 ; swapped (the desktop's server3-push) carries blobs too (ticket 0137).
 (module peer
   (provide peer-request peer-pull peer-dial peer-state peer-watch peer-watching peer-unwatch peer-retry-refused peer-blobs-fast?)
+  (require paths "./paths.wisp")   ; the store's directory (0268): fpath, field-dir
   (require str "std/str.wisp")   ; u64->string
 
   (define PULLS 8)   ; pages per peer-pull call
@@ -124,12 +125,12 @@
                     (string-append "admit " sig " " (num->str (string-len text)) "\n" text)))
             (if (= (list-get a 0) 0) (string-append "admit: " (list-get a 1)) "")))))))
 
-  (define cursor-path (lambda (name) (string-append "field/peers/" name)))
+  (define cursor-path (lambda (name) (string-append (fpath "peers/") name)))
   (define peer-state (lambda (name)
     (match (fs-read-text (cursor-path name)) ((ok t) t) ((err e) ""))))
 
   ; ── the watch ─────────────────────────────────────────────────────────
-  (define watch-path (lambda (name) (string-append "field/peers/" name ".watch")))
+  (define watch-path (lambda (name) (string-append (fpath "peers/") name ".watch")))
   (define peer-watching (lambda (name)
     (match (fs-read-text (watch-path name)) ((ok t) t) ((err e) ""))))
   (define peer-unwatch (lambda (name) (begin (fs-write (watch-path name) "") "unwatched")))
@@ -204,11 +205,11 @@
               (if (= (has-prefix l "link blob ") 1)
                 (let (w (split-from l b-space 0 (list))) (if (< 2 (length w)) (list-push acc (list-get w 2)) acc))
                 acc))))))))
-  (define blobs-path (lambda (name) (string-append "field/peers/" name ".blobs")))
+  (define blobs-path (lambda (name) (string-append (fpath "peers/") name ".blobs")))
   ; the newest failure to copy a blob: "<ms> <sha256> <step>: <reason>", so a
   ; late bundle says which request failed and how (a 2-minute wait on 11-24
   ; looked like the read timeout, but nothing recorded it)
-  (define blobs-why-path (lambda (name) (string-append "field/peers/" name ".blobs-why")))
+  (define blobs-why-path (lambda (name) (string-append (fpath "peers/") name ".blobs-why")))
   ; copy one blob from remote to local unless local has it -> "" when local
   ; has it after, else which step failed and why
   (define fetch-blob (lambda (remote local h)
@@ -240,12 +241,12 @@
   (define BLOBS-FAST 100)
   (define peer-blobs-fast? (lambda (name)
     (let (pend (match (fs-read-text (blobs-path name)) ((ok t) t) ((err e) "")))
-      (if (string=? pend "") (begin (fs-write (string-append "field/peers/" name ".blobs-fast") "") 0)
+      (if (string=? pend "") (begin (fs-write (string-append (fpath "peers/") name ".blobs-fast") "") 0)
         (let (h (sha256 pend))
-          (let (was (match (fs-read-text (string-append "field/peers/" name ".blobs-fast")) ((ok t) t) ((err e) "")))
+          (let (was (match (fs-read-text (string-append (fpath "peers/") name ".blobs-fast")) ((ok t) t) ((err e) "")))
             (let (tries (if (and (< 65 (string-len was)) (string=? (substring was 0 64) h)) (digits-from was 65 0) 0))
               (begin
-                (fs-write (string-append "field/peers/" name ".blobs-fast") (string-append h " " (num->str (+ tries 1))))
+                (fs-write (string-append (fpath "peers/") name ".blobs-fast") (string-append h " " (num->str (+ tries 1))))
                 (if (< tries BLOBS-FAST) 1 0)))))))))
   ; try the pending ones again, plus hs -> nothing; what is still missing stays pending
   (define settle-blobs (lambda (name remote local hs)
@@ -255,7 +256,7 @@
           (fs-write (blobs-path name) (join-lines (fetch-blobs name remote local all (list)) "")))))))
 
   ; ── refusals ──────────────────────────────────────────────────────────
-  (define refused-path (lambda (name) (string-append "field/peers/" name ".refused")))
+  (define refused-path (lambda (name) (string-append (fpath "peers/") name ".refused")))
   (define has-sub (lambda (s pat i)
     (if (< (string-len s) (+ i (string-len pat))) 0
       (if (string=? (substring s i (+ i (string-len pat))) pat) 1 (has-sub s pat (+ i 1))))))
@@ -281,7 +282,7 @@
   (define known-id? (lambda (ls id)
     (if (null? ls) 0
       (if (and (<= 64 (string-len (car ls))) (string=? (substring (car ls) 0 64) id)) 1 (known-id? (cdr ls) id)))))
-  (define more-path (lambda (name) (string-append "field/peers/" name ".refused-more")))
+  (define more-path (lambda (name) (string-append (fpath "peers/") name ".refused-more")))
   (define more-count (lambda (name) (match (fs-read-text (more-path name)) ((ok t) (digits-from t 0 0)) ((err e) 0))))
   ; record a refusal -> "known", "recorded", or "counted" (past the cap)
   (define refuse (lambda (name id why)

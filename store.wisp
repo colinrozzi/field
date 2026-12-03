@@ -26,9 +26,10 @@
            event-id event-author event-scope event-kind event-time
            event-parents event-links event-body event-sig bad? bad-reason
            field-blob-put field-blob-get field-blob-exists)
+  (require paths "./paths.wisp")   ; the store's directory (0268): fpath, field-dir
   (require list "std/list.wisp")
   (require str "std/str.wisp")
-  (require idmodel "experiment/field/idmodel.wisp")
+  (require idmodel "./idmodel.wisp")
 
   (define MAX-BODY 16384)
   (define FOLLOW-PAGE 16)   ; seen events per field-follow
@@ -115,7 +116,7 @@
   (define exists (lambda (path)
     (match (fs-exists path) ((ok v) (if v 1 0)) ((err e) 0))))
 
-  (define event-dir (lambda (id) (string-append "field/events/" (substring id 0 2))))
+  (define event-dir (lambda (id) (string-append (fpath "events/") (substring id 0 2))))
   (define event-path (lambda (id)
     (cat (list (event-dir id) "/" (substring id 2 (string-len id))))))
 
@@ -132,7 +133,7 @@
   ; from them: written only when the bytes hash to the name, so a blob from
   ; anywhere is what its hash says. Blobs are not signed and not followed;
   ; whoever holds an event naming one can fetch it from a store that has it.
-  (define blob-dir (lambda (h) (string-append "field/blobs/" (substring h 0 2))))
+  (define blob-dir (lambda (h) (string-append (fpath "blobs/") (substring h 0 2))))
   (define blob-path (lambda (h) (cat (list (blob-dir h) "/" (substring h 2 (string-len h))))))
   (define field-blob-exists (lambda (h) (if (= (is-id h) 1) (exists (blob-path h)) 0)))
   ; bytes (as a string) -> their sha256, or "error: ..."
@@ -140,7 +141,7 @@
     (let (h (sha-of data))
       (if (= (field-blob-exists h) 1) h
         (begin
-          (fs-mkdir "field/blobs") (fs-mkdir (blob-dir h))
+          (fs-mkdir (fpath "blobs")) (fs-mkdir (blob-dir h))
           (match (fs-write-durable (blob-path h) data) ((ok x) h) ((err e) "error: cannot write the blob")))))))
   ; the sha256 of a blob -> (ok bytes) or (err why); bytes as a string
   (define field-blob-get (lambda (h)
@@ -235,7 +236,7 @@
         ((ok t) (split-file id t))
         ((err e) (bad "cannot read event"))))))
 
-  (define field-seen-head (lambda () (read-or "field/seen-head" "")))
+  (define field-seen-head (lambda () (read-or (fpath "seen-head") "")))
 
   ; ── the seen chain ────────────────────────────────────────────────────
   (define seen-line (lambda (id)
@@ -250,7 +251,7 @@
      (let (indexed (sx-caught-up head))
       (let (body (cat (map seen-line ids)))
         (let (author (author-of store))
-          (let (scope (string-append "field/seen/" store))
+          (let (scope (string-append (fpath "seen/") store))
             (let (time (u64->string (now)))
               (let (parents (if (string=? head "") (list) (list head)))
                 (let (text (encode author scope "field.seen" time parents (list) body))
@@ -258,10 +259,10 @@
                     (begin
                       (store-file id (sign-by store id) text)
                       (fs-write-durable
-                        (if (string=? head "") "field/seen-first" (string-append "field/seen-next/" head))
+                        (if (string=? head "") (fpath "seen-first") (string-append (fpath "seen-next/") head))
                         id)
-                      (fs-write-durable "field/seen-head" id)
-                      (map (lambda (x) (fs-delete (string-append "field/unseen/" x))) ids)
+                      (fs-write-durable (fpath "seen-head") id)
+                      (map (lambda (x) (fs-delete (string-append (fpath "unseen/") x))) ids)
                       (if (= indexed 1) (sx-index-seen id) "behind")
                       (notify-subs id)
                       id))))))))))))
@@ -283,15 +284,15 @@
   ; signed by the general id/ registrars before 0195 gave each its own line). An
   ; id is a hash, so the line admits that one event and nothing new or
   ; backdated; the list changes only with the rules (field-trust, colin's phone).
-  (define IDS "field/ids")
+  (define IDS (fpath "ids"))
   (define rule-matches (lambda (scope)
     (filter (lambda (r) (and (or (= (length r) 2) (and (= (length r) 4) (string=? (nth r 2) "before")))
                              (not (string=? (nth r 0) "grandfather"))
                              (starts-with scope (nth r 0))))
-            (map words (lines (read-or "field/rules" ""))))))
+            (map words (lines (read-or (fpath "rules") ""))))))
   (define grandfathered? (lambda (id)
     (if (null? (filter (lambda (r) (and (= (length r) 2) (string=? (nth r 0) "grandfather") (string=? (nth r 1) id)))
-                       (map words (lines (read-or "field/rules" "")))))
+                       (map words (lines (read-or (fpath "rules") "")))))
       0 1)))
   (define best-rules (lambda (scope)
     (let (ms (rule-matches scope))
@@ -313,7 +314,7 @@
             (and (string=? who "id")
                  (= (id-key-ok IDS (id-from (event-body e)) (event-author e) (event-time e)) 1)))))))
   (define may-write (lambda (e)
-    (if (string=? (read-or "field/rules" "") "") 1
+    (if (string=? (read-or (fpath "rules") "") "") 1
       (if (= (grandfathered? (event-id e)) 1) 1
       (let (rs (best-rules (event-scope e)))
         (if (null? rs) 0
@@ -342,7 +343,7 @@
         (let (missing (missing-parents (event-parents e)))
           (if (not (null? missing)) (string-append "error: missing parent " (car missing))
             (begin
-              (fs-write-durable (string-append "field/unseen/" id) "")
+              (fs-write-durable (string-append (fpath "unseen/") id) "")
               (store-file id sig text)
               (if (and (= (id-scope? (event-scope e)) 1) (= (starts-with (event-kind e) "id.") 1))
                 (id-apply IDS (event-scope e) (event-kind e) text (event-author e)
@@ -365,8 +366,8 @@
 
   ; the seen event after `after` ("" = the first), or ""
   (define seen-after (lambda (after)
-    (if (string=? after "") (read-or "field/seen-first" "")
-      (if (= (is-id after) 1) (read-or (string-append "field/seen-next/" after) "") ""))))
+    (if (string=? after "") (read-or (fpath "seen-first") "")
+      (if (= (is-id after) 1) (read-or (string-append (fpath "seen-next/") after) "") ""))))
 
   (define want-line (lambda (w scope prefix)
     (if (or (string=? scope "") (string=? (nth w 1) scope))
@@ -419,7 +420,7 @@
   ; delete field/scope-index and it is built again. After a crash between an
   ; append and `at`, an entry may be indexed twice: readers take events
   ; idempotently.
-  (define SX "field/scope-index")
+  (define SX (fpath "scope-index"))
   (define SX-CHUNK 128)
   (define SX-STEP 16)
   (define sx-num (lambda (n)
@@ -549,14 +550,14 @@
 
   ; ── subscribers ───────────────────────────────────────────────────────
   (define field-subscribe (lambda (actor scope prefix)
-    (fs-append "field/subs" (cat (list actor " " scope " " prefix "\n")))))
+    (fs-append (fpath "subs") (cat (list actor " " scope " " prefix "\n")))))
 
   ; A notice is a hint: a subscriber reads after its own cursor, so a failed
   ; send costs nothing.
   (define notify-subs (lambda (seen-id)
     (map (lambda (line)
            (msg-send (car (words line)) (string-append "field: seen " seen-id)))
-         (lines (read-or "field/subs" "")))))
+         (lines (read-or (fpath "subs") "")))))
 
   ; ── start ─────────────────────────────────────────────────────────────
   (define dir-names (lambda (path)
@@ -566,9 +567,9 @@
 
   (define field-start (lambda (store)
     (begin
-      (map fs-mkdir (list "field" "field/events" "field/seen-next" "field/unseen" IDS))
-      (fs-write "field/node" store)  ; this node's name, which is its key's: node-chat signs id.* with it
+      (map fs-mkdir (list (field-dir) (fpath "events") (fpath "seen-next") (fpath "unseen") IDS))
+      (fs-write (fpath "node") store)  ; this node's name, which is its key's: node-chat signs id.* with it
       ; a crash after admitting but before recording: record them now
-      (let (unseen (dir-names "field/unseen"))
+      (let (unseen (dir-names (fpath "unseen")))
         (if (null? unseen) (field-seen-head) (record-seen store unseen))))))
 )

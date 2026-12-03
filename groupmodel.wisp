@@ -1,3 +1,5 @@
+; NOT CORE (0268): a service or its reader, not the field's core library (event format, store,
+; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
 ; groupmodel.wisp — the groups of field/SPEC-group.md, kept in files so a
 ; long-running reader can add one event at a time. mailmodel.wisp keeps one
 ; (so push.wisp has groups too); it passes field/vectors/group/
@@ -15,7 +17,7 @@
 (module groupmodel
   (provide group-add group-direct group-members group-open? group-start)
   (require list "std/list.wisp")
-  (require chatmodel "experiment/field/chatmodel.wisp")
+  (require chatmodel "./chatmodel.wisp")
 
   (define b-nl (string-ref "\n" 0))
   (define b-space (string-ref " " 0))

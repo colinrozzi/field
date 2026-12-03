@@ -1,3 +1,5 @@
+; NOT CORE (0268): a service or its reader, not the field's core library (event format, store,
+; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
 ; chat.wisp — post chat events into this machine's field store (see
 ; field/CHAT.md). lib/chat is the client; this signs, since keys stay in the
 ; daemon. Who wrote an event is the body's first line, "from NAME"; it is
@@ -56,8 +58,8 @@
 ; Bytes so far wait in field/chat-conn/<cid>, as a request can arrive in pieces.
 (module chat
   (provide chat-connection chat-data chat-closed chat-serve)
-  (require client "experiment/field/client.wisp")
-  (require store "experiment/field/store.wisp")
+  (require client "./client.wisp")
+  (require store "./store.wisp")
   (require str "std/str.wisp")
   (require list "std/list.wisp")
 
@@ -195,7 +197,7 @@
   (define git-last-path (lambda (repo ref) (string-append "field/chat-git/" (sha256 (string-append repo " " ref)))))
   ; 1 if id is a git.push of repo's ref, in git/<repo>, signed by this node's key
   (define push-of? (lambda (id repo ref)
-    (let (e (field-read FIELD id))
+    (let (e (field-read (field-addr) id))
       (if (< (length e) 9) 0
         (if (and (string=? (list-get e 4) "git.push") (string=? (list-get e 3) (string-append "git/" repo))
                  (string=? (list-get e 2) (node-pub))
@@ -203,7 +205,7 @@
           1 0)))))
   ; every git.push id in git/<repo>, oldest first, a page at a time
   (define push-ids (lambda (repo cursor acc guard)
-    (let (r (field-scope-after FIELD cursor (string-append "git/" repo) "git.push"))
+    (let (r (field-scope-after (field-addr) cursor (string-append "git/" repo) "git.push"))
       (let (acc2 (fold (lambda (a w) (if (< 1 (length w)) (list-push a (list-get w 1)) a)) acc (list-get r 1)))
         (if (or (null? (list-get r 1)) (string=? (list-get r 0) cursor) (< guard 1)) acc2
           (push-ids repo (list-get r 0) acc2 (- guard 1)))))))
@@ -254,7 +256,7 @@
                     (let (body (substring p (+ k 1) (string-len p)))
                     (let (gp (if (string=? kind "git.push") (list (substring thread 4 (string-len thread)) (body-hdr body "ref")) (list)))
                     (let (prev (if (null? gp) "" (prev-push (list-get gp 0) (list-get gp 1))))
-                    (let (r (field-post-to FIELD (signer kind body) (if (string=? (scope-for kind) "") (string-append "chat/" thread) thread) kind
+                    (let (r (field-post-to (field-addr) (signer kind body) (if (string=? (scope-for kind) "") (string-append "chat/" thread) thread) kind
                                         (id-body kind thread body)
                                         (if (not (null? gp)) (if (string=? prev "") (list) (list prev))
                                           (if (= with-parents 0) (list) (parent-list (substring p (+ j 1) k))))

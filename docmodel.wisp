@@ -1,3 +1,5 @@
+; NOT CORE (0268): a service or its reader, not the field's core library (event format, store,
+; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
 ; docmodel.wisp — the document model of field/SPEC-doc.md, section 2, kept in
 ; files beside chatmodel.wisp's (same dir). It passes field/vectors/doc/
 ; (field/vectors/doc/run). Feed each chat event to chat-add, then to doc-add:
@@ -20,7 +22,7 @@
   (provide doc-add doc-list doc-sections doc-edit doc-history doc-comments doc-resolved doc-start
            doc-links doc-backlinks doc-wiki doc-resolve)
   (require list "std/list.wisp")
-  (require chatmodel "experiment/field/chatmodel.wisp")
+  (require chatmodel "./chatmodel.wisp")
 
   (define b-nl (string-ref "\n" 0))
   (define b-space (string-ref " " 0))
