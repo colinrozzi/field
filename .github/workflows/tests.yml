@@ -9,10 +9,10 @@ on:
 permissions:
   contents: read
 env:
-  # the theater-repl these tests run on: a release with relative requires (wisp #157) and [tcp.client_tls] ca_cert (#161, for test-gate), checked
+  # the theater-repl these tests run on: a release with relative requires (wisp #157) and [tcp.client_tls] ca_cert (#161, for test-gate) and set-active "active-tls" (v0.1.52, for the gate), checked
   # by size and sha256 before it runs, not by its tag alone (lux; tags can move)
-  THEATER_REPL_VERSION: v0.1.51
-  THEATER_REPL_SHA256: 4b8057426752460182d3ff6af96afca1e9f81faa8746f0561056c0744194f99b
+  THEATER_REPL_VERSION: v0.1.52
+  THEATER_REPL_SHA256: 67e3c0d36a7cb9282409d3533e7fa19c2eeb53bc84ccf9906d2cb321c36c30d6
   THEATER_REPL_SIZE: "33717432"
 jobs:
   tests:
