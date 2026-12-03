@@ -63,12 +63,10 @@
   (define gate-connection (lambda (cid)
     (begin
       (tcp-activate cid)
-      ; push mode only after the upgrade: set active first, Theater's reader can take the
-      ; client's TLS hello as plain bytes before tcp-tls-server runs, and the dial fails
-      ; (0268/0270: most dials in a debug build, about 1 in 4 in a release)
+      (tcp-set-active cid "active")
       (match (tcp-tls-server cid)
         ((err e) (drop cid))
-        ((ok x) (begin (fs-write (path cid) "tls") (tcp-set-active cid "active") "upgrading"))))))
+        ((ok x) (begin (fs-write (path cid) "tls") "upgrading"))))))
 
   (define challenge (lambda (me cid)
     (if (= (tcp-is-tls-now cid) 0) (drop cid)
