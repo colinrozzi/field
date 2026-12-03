@@ -63,6 +63,11 @@
   (define gate-connection (lambda (cid)
     (begin
       (tcp-activate cid)
+      ; push mode BEFORE the upgrade, on purpose. Upgrading a passive connection makes Theater
+      ; handshake inline in this handler with no deadline, so one silent client would stall
+      ; every other (beck, 12-03). The cost: the reader sometimes takes the client's hello as
+      ; plain bytes and that dial fails ("tls failed", about 1 in 4); the peer retries next
+      ; tick. Theater's set-active "active-tls" (0270) will do both in order with a deadline.
       (tcp-set-active cid "active")
       (match (tcp-tls-server cid)
         ((err e) (drop cid))

@@ -30,9 +30,10 @@ The first tagged release: the field as a library other projects pin (experiment 
 - `grandfather <id>` admits exactly that event and nothing else (#43).
 
 **The gate**
-- Push mode starts only after the TLS upgrade. Before, Theater's reader could take the
-  client's TLS hello as plain bytes, and the dial failed ("tls failed"). That hit about 1 in 4
-  dials on a release theater-repl and most on a debug build; the peer's next tick hid it (#50).
+- Unchanged in order: push mode, then the TLS upgrade. A dial sometimes fails ("tls failed",
+  about 1 in 4 on a release theater-repl) because the reader takes the client's hello as plain
+  bytes; the peer retries. Upgrading first instead (#50) let one silent client stall the gate
+  (beck), so it was reverted; Theater's set-active "active-tls" (experiment 0270) is the fix.
 
 **Tests** (`tests/`, and CI on every pull request and push to main, #48–#50)
 - `test-config`: field-dir and the client's node, set once, and broken by a bad set.
@@ -42,4 +43,5 @@ The first tagged release: the field as a library other projects pin (experiment 
 - `test-peer`: the peer copies everything, then only what it wants; a refusal is recorded.
 - `test-gate`: the gate under real TLS across two daemons, with a test CA. It covers a listed
   key, a pull through the gate, an unlisted key, a wrong name, and a gate without its own key.
+  A dial that fails in TLS is retried (0270); a wrong name must fail on all 8 dials.
 - CI runs them on theater-repl v0.1.51, checked by size and sha256 before it runs.
