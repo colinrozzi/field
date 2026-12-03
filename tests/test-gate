@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# tests/test-gate — the gate (gate.wisp) under real TLS, as two machines use it: daemon A (a
+# server3) runs node n and its gate, serving TLS with a certificate for "localhost" that a test
+# CA (openssl) signed ([tcp.server_tls]); daemon B (a desktop) runs node m and the peer, and
+# trusts only that CA as a TLS client ([tcp.client_tls] ca_cert, wisp #161). This checkout is
+# at vendor/field in both.
+#   - a key the gate lists gets through (twice), and peer-pull copies n's event to m
+#   - a key the gate doesn't list is refused
+#   - a TLS name the certificate doesn't name fails the handshake
+#   - a gate whose own key (its nonce signer) its daemon doesn't hold sends no challenge
+#   tests/test-gate   (THEATER_REPL: a theater-repl with wisp #157 and #161; openssl on PATH)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+command -v openssl >/dev/null || { echo "test-gate: needs openssl"; exit 2; }
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); PA=$(free); PB=$(free)
+trap '"$TR" -p "$PA" down >/dev/null 2>&1; "$TR" -p "$PB" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/tls"
+( cd "$T/tls" && {
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 2 -subj "/CN=field test CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+  openssl req -newkey rsa:2048 -nodes -keyout key.pem -out srv.csr -subj "/CN=localhost"
+  printf 'subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > ext
+  openssl x509 -req -in srv.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out cert.pem -days 2 -extfile ext
+} >/dev/null 2>&1 ) || { echo "test-gate: openssl couldn't make the test certificates"; exit 2; }
+daemon() {   # daemon NAME PORT TLS-TOML
+  mkdir -p "$T/$1/root/vendor/field" "$T/$1/keys"; cp "$H"/*.wisp "$T/$1/root/vendor/field/"
+  printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n%s' "$T/$1/root" "$T/$1/keys" "$3" > "$T/$1/config.toml"
+  "$TR" -p "$2" --config "$T/$1/config.toml" serve > "$T/$1/daemon.log" 2>&1 &
+  for i in $(seq 1 40); do "$TR" -p "$2" list >/dev/null 2>&1 && return; sleep 0.25; done; }
+daemon a "$PA" "$(printf '[tcp.server_tls]\ncert = "%s"\nkey = "%s"\n' "$T/tls/cert.pem" "$T/tls/key.pem")"
+daemon b "$PB" "$(printf '[tcp.client_tls]\nca_cert = "%s"\n' "$T/tls/ca.pem")"
+fails=0; fail() { echo "FAIL $*"; fails=$((fails + 1)); }
+start() {   # start PORT NAME DIR FORMS: a session whose store directory is DIR, running FORMS
+  local s; s=$("$TR" -p "$1" new "$2")
+  printf '(require paths "vendor/field/paths.wisp")\n(field-dir-set! "%s")\n(event-buffer 64)\n%s\n' "$3" "$4" | "$TR" -p "$1" eval "$s" - >/dev/null 2>&1
+  echo "$s"; }
+ev() { "$TR" -p "$1" eval "$2" "$3" 2>&1; }
+waitport() { for i in $(seq 1 40); do ss -ltn | grep -q ":$1 " && return; sleep 0.25; done; }
+NN=$(free); NM=$(free); G=$(free); G2=$(free)
+NODE='(require server "vendor/field/server.wisp")
+(define on-connection (lambda (cid) (field-connection cid)))
+(define on-data (lambda (e) (field-data "x" e)))
+(define on-close (lambda (e) (field-closed e)))'
+start "$PA" node-n n "$NODE
+(field-serve \"n\" \"127.0.0.1:$NN\")" >/dev/null; waitport "$NN"
+start "$PB" node-m m "$NODE
+(field-serve \"m\" \"127.0.0.1:$NM\")" >/dev/null; waitport "$NM"
+KA=$("$TR" -p "$PA" new keys); KB=$("$TR" -p "$PB" new keys)
+key() { ev "$1" "$2" "(match (key-public \"$3\") ((ok p) p) ((err e) (match (key-new \"$3\") ((ok p) p) ((err x) \"\"))))" | tr -d '"'; }
+key "$PA" "$KA" gatekey >/dev/null; W=$(key "$PA" "$KA" writer)
+PK=$(key "$PB" "$KB" peerkey); key "$PB" "$KB" stranger >/dev/null
+mkdir -p "$T/a/root/n" "$T/a/root/n2"
+printf 'peerkey %s\n' "$PK" > "$T/a/root/n/gate-keys"; cp "$T/a/root/n/gate-keys" "$T/a/root/n2/gate-keys"
+GATE='(require gate "vendor/field/gate.wisp")
+(define on-connection (lambda (cid) (gate-connection cid)))
+(define on-close (lambda (e) (gate-closed e)))'
+start "$PA" gate n "$GATE
+(define on-data (lambda (e) (gate-data \"gatekey\" \"127.0.0.1:$NN\" e)))
+(gate-serve \"127.0.0.1:$G\")" >/dev/null; waitport "$G"
+start "$PA" gate-nokey n2 "$GATE
+(define on-data (lambda (e) (gate-data \"no-such-key\" \"127.0.0.1:$NN\" e)))
+(gate-serve \"127.0.0.1:$G2\")" >/dev/null; waitport "$G2"
+# an event on node n, to be copied through the gate
+EID=$(python3 -I - "$TR" "$PA" "$KA" "$NN" "$W" <<'PY'
+import hashlib, socket, subprocess, sys, time
+tr, port, sess, node, w = sys.argv[1:]
+body = "through the gate"
+text = f"field 1\nauthor {w}\nscope x/gate\nkind x.note\ntime {int(time.time() * 1000)}\nbody {len(body)}\n{body}"
+eid = hashlib.sha256(text.encode()).hexdigest()
+sig = subprocess.run([tr, "-p", port, "eval", sess, f'(match (sign "writer" "{eid}") ((ok v) v) ((err e) e))'], capture_output=True, text=True).stdout.strip().strip('"')
+c = socket.create_connection(("127.0.0.1", int(node))); c.sendall(f"admit {sig} {len(text.encode())}\n".encode() + text.encode())
+assert c.recv(4096).startswith(b"ok"); print(eid)
+PY
+)
+PE=$(start "$PB" peer peerstate '(require peer "vendor/field/peer.wisp")
+(fs-mkdir "peerstate") (fs-mkdir "peerstate/peers")')
+dial() { ev "$PB" "$PE" "(match (peer-dial \"$1\") ((ok c) (begin (tcp-close c) \"dialed\")) ((err e) e))"; }
+got=$(dial "tls:localhost:127.0.0.1:$G:peerkey"); [ "$got" = dialed ] || fail "a listed key didn't get through: $got"
+got=$(dial "tls:localhost:127.0.0.1:$G:peerkey"); [ "$got" = dialed ] || fail "a second dial didn't get through: $got"
+r=""; for i in $(seq 1 20); do r=$(ev "$PB" "$PE" "(peer-pull \"through\" \"tls:localhost:127.0.0.1:$G:peerkey\" \"127.0.0.1:$NM\" (list))"); [ "$r" = more ] || break; done
+python3 -c "
+import socket,sys; c=socket.create_connection(('127.0.0.1',$NM)); c.sendall(b'get $EID\n'); sys.exit(0 if c.recv(8).startswith(b'ok') else 1)" \
+  || fail "peer-pull through the gate didn't copy n's event to m ($r)"
+got=$(dial "tls:localhost:127.0.0.1:$G:stranger"); [ "$got" = refused ] || fail "an unlisted key wasn't refused: $got"
+got=$(dial "tls:other.example:127.0.0.1:$G:peerkey"); [ "$got" = "tls failed" ] || fail "a name the certificate doesn't name didn't fail TLS: $got"
+got=$(dial "tls:localhost:127.0.0.1:$G2:peerkey"); [ "$got" = "no challenge" ] || fail "a gate without its own key sent a challenge: $got"
+[ $fails = 0 ] && echo "test-gate: ok" || { echo "test-gate: FAILED ($fails)"; exit 1; }
