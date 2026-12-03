@@ -74,22 +74,18 @@ PY
 )
 PE=$(start "$PB" peer peerstate '(require peer "vendor/field/peer.wisp")
 (fs-mkdir "peerstate") (fs-mkdir "peerstate/peers")')
-# Theater's server TLS sometimes reads a connection's hello as plain bytes (0270: most connections
-# in a debug build, about 1 in 4 in v0.1.51, and in runs: up to 7 in a row here, most often just
-# after failed handshakes), so a dial that fails in TLS is tried again, up to 20 times 0.2 s apart,
-# as the peer does each tick in production. Only "tls failed" is retried: "refused" and
-# "no challenge" are the gate's answers.
+# no retries: a dial that fails in TLS is a failure (the gate once went into push mode before its
+# TLS upgrade and lost the client's hello on most dials; 0270)
 dial1() { ev "$PB" "$PE" "(match (peer-dial \"$1\") ((ok c) (begin (tcp-close c) \"dialed\")) ((err e) e))"; }
-dial() { local r; for i in $(seq 1 20); do r=$(dial1 "$1"); [ "$r" = "tls failed" ] || break; sleep 0.2; done; echo "$r"; }
+dial() { dial1 "$1"; }
 got=$(dial "tls:localhost:127.0.0.1:$G:peerkey"); [ "$got" = dialed ] || fail "a listed key didn't get through: $got"
 got=$(dial "tls:localhost:127.0.0.1:$G:peerkey"); [ "$got" = dialed ] || fail "a second dial didn't get through: $got"
-r=""; for i in $(seq 1 20); do r=$(ev "$PB" "$PE" "(peer-pull \"through\" \"tls:localhost:127.0.0.1:$G:peerkey\" \"127.0.0.1:$NM\" (list))"); [ "$r" = more ] || [ "$r" = "remote unreachable" ] || break; done
+r=""; for i in $(seq 1 20); do r=$(ev "$PB" "$PE" "(peer-pull \"through\" \"tls:localhost:127.0.0.1:$G:peerkey\" \"127.0.0.1:$NM\" (list))"); [ "$r" = more ] || break; done
 python3 -c "
 import socket,sys; c=socket.create_connection(('127.0.0.1',$NM)); c.sendall(b'get $EID\n'); sys.exit(0 if c.recv(8).startswith(b'ok') else 1)" \
   || fail "peer-pull through the gate didn't copy n's event to m ($r)"
 got=$(dial "tls:localhost:127.0.0.1:$G:stranger"); [ "$got" = refused ] || fail "an unlisted key wasn't refused: $got"
-# a name failure can't be told from 0270's by its result, so a broken name check could pass on a
-# flake: dial it 8 times and require "tls failed" every time, never a gate's answer (lux)
+# a wrong name fails TLS on every dial, never reaching the gate (8 dials, lux)
 for i in 1 2 3 4 5 6 7 8; do got=$(dial1 "tls:other.example:127.0.0.1:$G:peerkey"); [ "$got" = "tls failed" ] || { fail "a name the certificate doesn't name didn't fail TLS (dial $i): $got"; break; }; done
 got=$(dial "tls:localhost:127.0.0.1:$G2:peerkey"); [ "$got" = "no challenge" ] || fail "a gate without its own key sent a challenge: $got"
 [ $fails = 0 ] && echo "test-gate: ok" || { echo "test-gate: FAILED ($fails)"; exit 1; }
