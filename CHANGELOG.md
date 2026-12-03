@@ -4,6 +4,9 @@ The field's core library (README, "The core library"): the event format, the sto
 rules, the protocol and server, the peer, the gate and the client. Services kept here for now
 (chat, docs, feed and their models, marked `NOT CORE (0268)`) are not covered by these versions.
 
+`WISP` at the root names the oldest wisp (theater-repl) release this commit runs on, as one line
+(`v0.1.50`), for consumers' checks to read; CI refuses a test pin older than it.
+
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
