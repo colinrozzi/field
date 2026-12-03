@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# tests/test-config — the field's two start-file settings (0268), on a throwaway daemon with
+# this checkout at vendor/field (anywhere under the root works: the modules require one another
+# relatively). Needs a theater-repl with relative requires (wisp #157): THEATER_REPL, or on PATH.
+#   - field-dir-set! "other": the node's store is other/, and no field/ is made
+#   - a bad field-dir-set! (or a second one) breaks the module: the serve that follows refuses,
+#     with "field-dir-set! failed", rather than fall back to field/
+#   - field-client-at ADDR: posts go there; a bad address breaks the client, and a post refuses
+#     rather than fall back to 127.0.0.1:7800
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+fails=0; fail() { echo "FAIL $*"; fails=$((fails + 1)); }
+ev() { "$TR" -p "$P" eval "$1" "$2" 2>&1; }
+serve() {   # serve SESSION DIR-FORM PORT -> what the start file's last form printed
+  printf '(require paths "vendor/field/paths.wisp")\n%s\n(require server "vendor/field/server.wisp")\n(event-buffer 64)\n(define on-connection (lambda (cid) (field-connection cid)))\n(define on-data (lambda (e) (field-data "t" e)))\n(define on-close (lambda (e) (field-closed e)))\n(field-serve "t" "127.0.0.1:%s")\n' "$2" "$3" \
+    | "$TR" -p "$P" eval "$1" - 2>&1 | tail -1; }
+N=$(free); s=$("$TR" -p "$P" new good)
+serve "$s" '(field-dir-set! "other")' "$N" >/dev/null; sleep 0.5
+c=$("$TR" -p "$P" new client); ev "$c" '(require client "vendor/field/client.wisp")' >/dev/null; ev "$c" '(key-new "k")' >/dev/null
+ev "$c" "(field-client-at \"127.0.0.1:$N\")" | grep -q '^(ok' || fail "field-client-at with a good address"
+id=$(ev "$c" '(field-post "k" "x/test" "x.note" "hello")')
+echo "$id" | grep -qE '^[0-9a-f]{64}$' || fail "a post through field-client-at: $id"
+[ -d "$T/root/other/events" ] && [ ! -e "$T/root/field" ] || fail "the store isn't other/ alone: $(ls "$T/root")"
+for bad in '(field-dir-set! "../escape")' '(field-dir-set! "Bad Dir")' '(begin (field-dir-set! "one") (field-dir-set! "two"))'; do
+  b=$("$TR" -p "$P" new bad); out=$(serve "$b" "$bad" "$(free)")
+  echo "$out" | grep -q "field-dir-set! failed" || fail "a serve after $bad didn't refuse: $out"
+  "$TR" -p "$P" stop "$b" >/dev/null 2>&1
+done
+[ ! -e "$T/root/field" ] || fail "a failed set fell back to field/"
+c2=$("$TR" -p "$P" new client2); ev "$c2" '(require client "vendor/field/client.wisp")' >/dev/null; ev "$c2" '(key-new "k2")' >/dev/null
+ev "$c2" '(field-client-at "no-port")' | grep -q '^(err' || fail "field-client-at took a bad address"
+out=$(ev "$c2" '(field-post "k2" "x/test" "x.note" "hi")')
+echo "$out" | grep -q "field-client-at failed" || fail "a post after a bad field-client-at didn't refuse: $out"
+[ $fails = 0 ] && echo "test-config: ok" || { echo "test-config: FAILED ($fails)"; exit 1; }

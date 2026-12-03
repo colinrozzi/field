@@ -27,8 +27,14 @@
   ; the node this session's client talks to: FIELD unless the start file sets another before the
   ; first post or read (0268: config, not a sed of this line); set once, never from an event
   (define FIELD "127.0.0.1:7800")
-  (define ADDR (vector FIELD 0))   ; (address state): 0 default, 1 set, 2 in use
-  (define field-addr (lambda () (begin (if (= (vector-ref ADDR 1) 0) (vector-set! ADDR 1 2) 0) (vector-ref ADDR 0))))
+  ; (address state why): 0 default, 1 set, 2 in use, 3 broken by a failed set, after which every
+  ; use raises an error rather than fall back to FIELD (lux)
+  (define ADDR (vector FIELD 0 ""))
+  (define field-addr (lambda ()
+    (begin (if (= (vector-ref ADDR 1) 3) (error (string-append "field-client-at failed: " (vector-ref ADDR 2))) 0)
+           (if (= (vector-ref ADDR 1) 0) (vector-set! ADDR 1 2) 0)
+           (vector-ref ADDR 0))))
+  (define addr-broken (lambda (why) (begin (vector-set! ADDR 1 3) (vector-set! ADDR 2 why) (err why))))
   (define addr-ok? (lambda (a)
     (let (k (string-index a (string-ref ":" 0) 0))
       (if (< k 1) 0
@@ -39,10 +45,11 @@
     (if (>= i (string-len s)) 1
       (let (c (string-ref s i)) (if (and (>= c 48) (<= c 57)) (digits? s (+ i 1)) 0)))))
   (define field-client-at (lambda (a)
-    (if (= (vector-ref ADDR 1) 1) (err "the field client's address is already set for this session")
-      (if (= (vector-ref ADDR 1) 2) (err "the field client is already in use in this session (set its address first)")
-        (if (= (addr-ok? a) 0) (err (string-append "not a host:port: " a))
-          (begin (vector-set! ADDR 0 a) (vector-set! ADDR 1 1) (ok a)))))))
+    (if (= (vector-ref ADDR 1) 3) (err (string-append "field-client-at failed before: " (vector-ref ADDR 2)))
+    (if (= (vector-ref ADDR 1) 1) (addr-broken "the field client's address is already set for this session")
+      (if (= (vector-ref ADDR 1) 2) (addr-broken "the field client is already in use in this session (set its address first)")
+        (if (= (addr-ok? a) 0) (addr-broken (string-append "not a host:port: " a))
+          (begin (vector-set! ADDR 0 a) (vector-set! ADDR 1 1) (ok a))))))))
 
   (define b-nl (string-ref "\n" 0))
   (define nonempty (lambda (xs) (filter (lambda (x) (< 0 (string-len x))) xs)))
