@@ -76,17 +76,22 @@ PE=$(start "$PB" peer peerstate '(require peer "vendor/field/peer.wisp")
 (fs-mkdir "peerstate") (fs-mkdir "peerstate/peers")')
 # Theater's server TLS sometimes reads a connection's hello as plain bytes (0270: most connections
 # in a debug build, about 1 in 4 in v0.1.51, and in runs: up to 7 in a row here, most often just
-# after failed handshakes), so a dial that fails in TLS is tried again, up to 20 times 0.2 s apart,
+# after failed handshakes), so a dial that fails in TLS is tried again, up to 40 times 0.5 s apart,
 # as the peer does each tick in production. Only "tls failed" is retried: "refused" and
 # "no challenge" are the gate's answers.
 dial1() { ev "$PB" "$PE" "(match (peer-dial \"$1\") ((ok c) (begin (tcp-close c) \"dialed\")) ((err e) e))"; }
-dial() { local r; for i in $(seq 1 20); do r=$(dial1 "$1"); [ "$r" = "tls failed" ] || break; sleep 0.2; done; echo "$r"; }
+dial() { local r; for i in $(seq 1 40); do r=$(dial1 "$1"); [ "$r" = "tls failed" ] || break; sleep 0.5; done; echo "$r"; }
 got=$(dial "tls:localhost:127.0.0.1:$G:peerkey"); [ "$got" = dialed ] || fail "a listed key didn't get through: $got"
 # a client that connects and sends nothing must not hold the gate up for others (beck: an upgrade
 # on a passive connection handshakes inline with no deadline)
 python3 -c "import socket,time; s=socket.create_connection(('127.0.0.1',$G)); time.sleep(60)" & SILENT=$!
 sleep 0.5
-got=$(timeout 20 bash -c "$(declare -f ev dial1 dial); TR='$TR'; PB=$PB; PE=$PE; dial tls:localhost:127.0.0.1:$G:peerkey"); [ "$got" = dialed ] || fail "a silent client held up the gate: ${got:-no answer in 20 s}"
+# The gate answering at all is the point here, so one dial, and "tls failed" (0270's race) counts
+# as an answer; held up, a dial gets none.
+for k in 1 2 3; do
+  got=$(timeout 20 bash -c "$(declare -f ev dial1); TR='$TR'; PB=$PB; PE=$PE; dial1 tls:localhost:127.0.0.1:$G:peerkey")
+  case "$got" in dialed|"tls failed") ;; *) fail "a silent client held up the gate: ${got:-no answer in 20 s}"; break;; esac
+done
 kill $SILENT 2>/dev/null
 got=$(dial "tls:localhost:127.0.0.1:$G:peerkey"); [ "$got" = dialed ] || fail "a second dial didn't get through: $got"
 r=""; for i in $(seq 1 20); do r=$(ev "$PB" "$PE" "(peer-pull \"through\" \"tls:localhost:127.0.0.1:$G:peerkey\" \"127.0.0.1:$NM\" (list))"); [ "$r" = more ] || [ "$r" = "remote unreachable" ] || break; done
