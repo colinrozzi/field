@@ -71,7 +71,7 @@ moves out with its service later.
 
 **Requiring it:** the modules require one another relatively (`./store.wisp`), so the field
 can sit anywhere under a daemon's root, or be required from a URL at a commit. That needs a
-theater-repl with relative requires: wisp #157, the first release after v0.1.49. A start file
+theater-repl with relative requires: wisp v0.1.50 or later. A start file
 names only the module it serves, wherever the field is:
 
     (require server "vendor/field/server.wisp")
@@ -86,3 +86,8 @@ names only the module it serves, wherever the field is:
   `gate-serve ADDR`, and the gate's own key name is `gate-data`'s first argument.
 
 Neither setting is ever read from the store or from an event.
+
+**Pinning it:** depend on a tag from `CHANGELOG.md` together with its commit, as a git
+submodule or a copy at `vendor/field/`, so a moved tag can't change what runs. A URL require
+names the commit, not the tag. Run `tests/test-*` with `THEATER_REPL` set to the daemon you
+deploy on; CI runs them on every pull request.

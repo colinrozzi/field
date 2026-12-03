@@ -1,0 +1,45 @@
+# Changelog
+
+The field's core library (README, "The core library"): the event format, the store and its
+rules, the protocol and server, the peer, the gate and the client. Services kept here for now
+(chat, docs, feed and their models, marked `NOT CORE (0268)`) are not covered by these versions.
+
+Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
+fetched over HTTP, by sha256 of each file it requires), not by tag alone.
+
+## v0.1.0 — 2026-12-03
+
+The first tagged release: the field as a library other projects pin (experiment ticket 0268).
+
+**Needs** a theater-repl with relative requires: wisp **v0.1.50** or later. Its tests use
+**v0.1.51** (`[tcp.client_tls] ca_cert`, for test-gate).
+
+**Requiring and configuring it**
+- Modules require one another relatively (`./store.wisp`), so the field may sit anywhere under
+  a daemon's root (`vendor/field/`), or be required from a URL at a commit (#47).
+- `paths.wisp`: `(field-dir-set! DIR)` sets the store's directory (default `field`). Set once,
+  by the start file only. A bad value or a second set refuses and breaks the module, so every
+  later use raises an error instead of falling back to `field/` (#47, lux).
+- `client.wisp`: `(field-client-at ADDR)` sets the node the client talks to (default
+  127.0.0.1:7800), on the same terms (#47).
+- Neither setting is ever read from the store or from an event.
+
+**Admission**
+- The rules: scope prefix plus key, `*`, `id`, `KEY before MS`, protected names
+  (`id/<name>` lines). The store re-reads the rules file on every admit.
+- `grandfather <id>` admits exactly that event and nothing else (#43).
+
+**The gate**
+- Push mode starts only after the TLS upgrade. Before, Theater's reader could take the
+  client's TLS hello as plain bytes, and the dial failed ("tls failed"). That hit about 1 in 4
+  dials on a release theater-repl and most on a debug build; the peer's next tick hid it (#50).
+
+**Tests** (`tests/`, and CI on every pull request and push to main, #48–#50)
+- `test-config`: field-dir and the client's node, set once, and broken by a bad set.
+- `test-admission`: what a node admits and refuses under its rules.
+- `test-guards`: each of the store's six admission guards, taken out one at a time, fails
+  test-admission.
+- `test-peer`: the peer copies everything, then only what it wants; a refusal is recorded.
+- `test-gate`: the gate under real TLS across two daemons, with a test CA. It covers a listed
+  key, a pull through the gate, an unlisted key, a wrong name, and a gate without its own key.
+- CI runs them on theater-repl v0.1.51, checked by size and sha256 before it runs.
