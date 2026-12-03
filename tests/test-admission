@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# tests/test-admission — what a node admits under its rules (field/SPEC-node 5, store.wisp's
+# may-write), on a throwaway daemon with this checkout at vendor/field. Each case is an event
+# signed by a key in the daemon's own store and sent with "admit SIG LEN"; the rules file is
+# rewritten between groups (the store reads it on every admit). The refusals are the guards:
+# take one out of store.wisp and its case here fails.
+#   tests/test-admission     (THEATER_REPL: a theater-repl with relative requires, wisp #157)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free); N=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/root/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+s=$("$TR" -p "$P" new node)
+printf '(require server "vendor/field/server.wisp")\n(event-buffer 64)\n(define on-connection (lambda (cid) (field-connection cid)))\n(define on-data (lambda (e) (field-data "t" e)))\n(define on-close (lambda (e) (field-closed e)))\n(field-serve "t" "127.0.0.1:%s")\n' "$N" \
+  | "$TR" -p "$P" eval "$s" - >/dev/null 2>&1
+for i in $(seq 1 40); do ss -ltn | grep -q ":$N " && break; sleep 0.25; done
+K=$("$TR" -p "$P" new keys)
+python3 -I - "$TR" "$P" "$K" "$N" "$T/root/field" <<'PY'
+import hashlib, os, socket, subprocess, sys, time
+tr, port, sess, node, fdir = sys.argv[1:]
+def ev(form):
+    return subprocess.run([tr, "-p", port, "eval", sess, form], capture_output=True, text=True).stdout.strip().strip('"')
+def key(name):
+    return ev(f'(match (key-public "{name}") ((ok p) p) ((err e) (match (key-new "{name}") ((ok p) p) ((err x) ""))))')
+A, B, REG, ALICE, BOB, PROT = (key(n) for n in ("a", "b", "reg", "alice", "bob", "prot"))
+def make(k, scope, kind, body, t=None, sign_as=None):
+    pub = key(k)
+    text = f"field 1\nauthor {pub}\nscope {scope}\nkind {kind}\ntime {t if t is not None else int(time.time() * 1000)}\nbody {len(body.encode())}\n{body}"
+    eid = hashlib.sha256(text.encode()).hexdigest()
+    sig = ev(f'(match (sign "{sign_as or k}" "{eid}") ((ok v) v) ((err e) e))')
+    return eid, sig, text
+def send(e):
+    eid, sig, text = e
+    c = socket.create_connection(("127.0.0.1", int(node))); c.sendall(f"admit {sig} {len(text.encode())}\n".encode() + text.encode())
+    r = c.recv(4096).decode().strip(); c.close(); return r.startswith("ok"), r[:80]
+admit = lambda *a, **kw: send(make(*a, **kw))
+def rules(*lines):
+    with open(os.path.join(fdir, "rules"), "w") as f:
+        f.write("".join(l + "\n" for l in lines))
+bad = []
+def case(name, got, want):
+    if got[0] != want:
+        bad.append(f"{name}: wanted {'admitted' if want else 'refused'}, got {got[1]}")
+# no rules file: every scope is open (today's default; 0268 leaves it alone)
+case("no rules: anything", admit("b", "x/any", "x.note", "hi"), True)
+T0 = int(time.time() * 1000)
+rules("open/ *", f"pinned/ {A}", f"old/ {A} before {T0}", f"id/ {REG}", f"id/prot {REG}", "idsc/ id")
+case("an open scope, any key", admit("b", "open/x", "x.note", "hi"), True)
+case("a pinned scope, its key", admit("a", "pinned/x", "x.note", "hi"), True)
+case("a pinned scope, another key", admit("b", "pinned/x", "x.note", "hi"), False)
+case("a scope no rule names", admit("a", "closed/x", "x.note", "hi"), False)
+case("'before': an event older than the deadline", admit("a", "old/x", "x.note", "hi", t=T0 - 1000), True)
+case("'before': an event at or after the deadline", admit("a", "old/x", "x.note", "hi", t=T0 + 1000), False)
+case("'before': another key, even before it", admit("b", "old/x", "x.note", "hi", t=T0 - 1000), False)
+# ids (SPEC-id): the registrar registers a name; then an 'id' scope takes its key for that name only
+case("the registrar registers alice", admit("reg", "id/alice", "id.key", f"from alice\nkey {ALICE}\nlabel x\n"), True)
+case("a non-registrar registers bob", admit("b", "id/bob", "id.key", f"from bob\nkey {BOB}\nlabel x\n"), False)
+case("an 'id' scope, alice's key as alice", admit("alice", "idsc/x", "x.note", "from alice\n\nhi"), True)
+case("an 'id' scope, another key claiming alice", admit("b", "idsc/x", "x.note", "from alice\n\nhi"), False)
+case("an 'id' scope, an unregistered name", admit("bob", "idsc/x", "x.note", "from bob\n\nhi"), False)
+# a protected name (its own id/<name> line): only that line's keys change it, not its own key
+case("the registrar registers prot", admit("reg", "id/prot", "id.key", f"from prot\nkey {PROT}\nlabel x\n"), True)
+case("a protected name's own key adds a key", admit("prot", "id/prot", "id.key", f"from prot\nkey {B}\nlabel y\n"), False)
+case("an unprotected name's own key adds a key", admit("alice", "id/alice", "id.key", f"from alice\nkey {B}\nlabel y\n"), True)
+# grandfather <id> (0255): that exact event, and nothing else
+held = make("b", "gf/x", "x.note", "old history")
+case("history, before its grandfather line", send(held), False)
+rules("open/ *", f"grandfather {'ab' * 32}")
+case("a grandfather line naming another id", send(held), False)
+rules("open/ *", f"grandfather {held[0]}")
+case("history, grandfathered", send(held), True)
+case("the same author and scope, not listed", admit("b", "gf/x", "x.note", "new"), False)
+case("a scope named 'grandfather' isn't opened", admit("b", "grandfather", "x.note", "x"), False)
+# the signature must be the author's over the event's id
+case("a signature by another key", admit("a", "open/x", "x.note", "forged", sign_as="b"), False)
+for b in bad: print("FAIL", b)
+sys.exit(1 if bad else 0)
+PY
+[ $? = 0 ] && echo "test-admission: ok" || { echo "test-admission: FAILED"; exit 1; }
