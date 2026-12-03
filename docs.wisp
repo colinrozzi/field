@@ -1,3 +1,5 @@
+; NOT CORE (0268): a service or its reader, not the field's core library (event format, store,
+; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
 ; docs.wisp — the live-document service (doc/live-docs): it follows the store's
 ; doc.ops events, keeps each document's text model (textmodel.wisp) in files,
 ; and answers on DOCS-LISTEN. lib/chat doc-read and doc-write are the client.
@@ -21,8 +23,8 @@
 ;   field/docs/conn/<cid>    bytes of a request still arriving
 (module docs
   (provide docs-connection docs-data docs-closed docs-serve docs-catch-up docs-read DOCS-LISTEN)
-  (require client "experiment/field/client.wisp")
-  (require textmodel "experiment/field/textmodel.wisp")
+  (require client "./client.wisp")
+  (require textmodel "./textmodel.wisp")
   (require list "std/list.wisp")
   (require str "std/str.wisp")
 
@@ -45,7 +47,7 @@
   (define name-ok? (lambda (d)
     (and (< 0 (string-len d)) (< (string-index d b-space 0) 0)
          (< (string-index d (string-ref "/" 0) 0) 0) (not (string=? d ".")) (not (string=? d "..")))))
-  (define STATE (vector "" (hash-map) (hash-map) FIELD))
+  (define STATE (vector "" (hash-map) (hash-map) (field-addr)))
   (define store (lambda () (vector-ref STATE 3)))
   (define got (lambda (o d) (match o ((some v) v) ((none) d))))
 
@@ -157,7 +159,7 @@
               "data")))))))
   (define docs-closed (lambda (e) (begin (fs-delete (conn-path (car e))) "closed")))
 
-  ; listen on addr; the store at store-addr (client.wisp's FIELD on this machine)
+  ; listen on addr; the store at store-addr (client.wisp's field-addr on this machine)
   (define docs-serve (lambda (addr store-addr)
     (begin
       (vector-set! STATE 3 store-addr)

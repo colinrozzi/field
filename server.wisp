@@ -43,7 +43,8 @@
 ; arrive in pieces.
 (module server
   (provide field-connection field-data field-closed field-serve field-tick)
-  (require store "experiment/field/store.wisp")
+  (require paths "./paths.wisp")   ; the store's directory (0268): fpath, field-dir
+  (require store "./store.wisp")
 
   (define MAX-REQUEST 20000)
   ; 2 MB: a put costs the daemon some 270x its size in memory today (each byte a
@@ -82,7 +83,7 @@
   (define has-prefix (lambda (s p)
     (if (< (string-len s) (string-len p)) 0 (string=? (substring s 0 (string-len p)) p))))
 
-  (define conn-path (lambda (cid) (string-append "field/conn/" cid)))
+  (define conn-path (lambda (cid) (string-append (fpath "conn/") cid)))
 
   (define reply (lambda (word payload)
     (string-append word " " (num->str (string-len payload)) "\n" payload)))
@@ -163,7 +164,7 @@
                                  (pull-records (list-get f 1) 0 "")))))))
 
   ; ── watchers: connections told about each new event ──────────────────
-  (define WATCHERS "field/watchers")
+  (define WATCHERS (fpath "watchers"))
   (define watchers (lambda ()
     (split-from (match (fs-read-text WATCHERS) ((ok t) t) ((err e) "")) b-nl 0 (list))))
   ; the watcher lines without cid, as file text
@@ -333,8 +334,8 @@
   (define field-serve (lambda (store addr)
     (begin
       (field-start store)
-      (fs-mkdir "field/conn")
-      (match (fs-list "field/conn") ((ok es) (clear-conns es 0)) ((err e) "none"))
+      (fs-mkdir (fpath "conn"))
+      (match (fs-list (fpath "conn")) ((ok es) (clear-conns es 0)) ((err e) "none"))
       (fs-write WATCHERS "")
       (set-interval "field-idle" 30000)
       (tcp-listen addr))))

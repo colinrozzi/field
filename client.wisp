@@ -1,5 +1,5 @@
 ; client.wisp — use the machine's field store from any session (see
-; field/DESIGN.md). Load with (require client "experiment/field/client.wisp").
+; field/DESIGN.md). Load with (require client "./client.wisp").
 ;
 ;   (field-post "github-events" "infra/github" "github.pr.merged" "body")
 ;   (field-post-to ADDR author scope kind body parents links)
@@ -20,11 +20,36 @@
 ; author's key: it only checks signatures. Each call opens a connection, so a
 ; session holds nothing between calls.
 (module client
-  (provide field-post field-post-to field-read field-after field-scope-after field-head FIELD)
+  (provide field-post field-post-to field-read field-after field-scope-after field-head FIELD field-addr field-client-at)
   (require list "std/list.wisp")
   (require str "std/str.wisp")
 
+  ; the node this session's client talks to: FIELD unless the start file sets another before the
+  ; first post or read (0268: config, not a sed of this line); set once, never from an event
   (define FIELD "127.0.0.1:7800")
+  ; (address state why): 0 default, 1 set, 2 in use, 3 broken by a failed set, after which every
+  ; use raises an error rather than fall back to FIELD (lux)
+  (define ADDR (vector FIELD 0 ""))
+  (define field-addr (lambda ()
+    (begin (if (= (vector-ref ADDR 1) 3) (error (string-append "field-client-at failed: " (vector-ref ADDR 2))) 0)
+           (if (= (vector-ref ADDR 1) 0) (vector-set! ADDR 1 2) 0)
+           (vector-ref ADDR 0))))
+  (define addr-broken (lambda (why) (begin (vector-set! ADDR 1 3) (vector-set! ADDR 2 why) (err why))))
+  (define addr-ok? (lambda (a)
+    (let (k (string-index a (string-ref ":" 0) 0))
+      (if (< k 1) 0
+        (let (port (substring a (+ k 1) (string-len a)))
+          (if (or (string=? port "") (< 5 (string-len port))) 0
+            (if (= (digits? port 0) 1) 1 0)))))))
+  (define digits? (lambda (s i)
+    (if (>= i (string-len s)) 1
+      (let (c (string-ref s i)) (if (and (>= c 48) (<= c 57)) (digits? s (+ i 1)) 0)))))
+  (define field-client-at (lambda (a)
+    (if (= (vector-ref ADDR 1) 3) (err (string-append "field-client-at failed before: " (vector-ref ADDR 2)))
+    (if (= (vector-ref ADDR 1) 1) (addr-broken "the field client's address is already set for this session")
+      (if (= (vector-ref ADDR 1) 2) (addr-broken "the field client is already in use in this session (set its address first)")
+        (if (= (addr-ok? a) 0) (addr-broken (string-append "not a host:port: " a))
+          (begin (vector-set! ADDR 0 a) (vector-set! ADDR 1 1) (ok a))))))))
 
   (define b-nl (string-ref "\n" 0))
   (define nonempty (lambda (xs) (filter (lambda (x) (< 0 (string-len x))) xs)))
@@ -102,7 +127,7 @@
                 (list-get r 1)))))))))
 
   (define field-post (lambda (author scope kind body)
-    (field-post-to FIELD author scope kind body (list) (list))))
+    (field-post-to (field-addr) author scope kind body (list) (list))))
 
   (define dash (lambda (s) (if (string=? s "") "-" s)))
 

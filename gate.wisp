@@ -21,6 +21,7 @@
 ;          "down <cid>"  a store connection, joined back to client <cid>
 (module gate
   (provide gate-connection gate-data gate-closed gate-serve)
+  (require paths "./paths.wisp")   ; the store's directory (0268): fpath, field-dir
   (require str "std/str.wisp")   ; u64->string
 
   (define b-nl (string-ref "\n" 0))
@@ -39,7 +40,7 @@
     (if (< (string-len s) (string-len p)) 0 (string=? (substring s 0 (string-len p)) p))))
   (define after-prefix (lambda (s p) (substring s (string-len p) (string-len s))))
 
-  (define path (lambda (cid) (string-append "field/gate/" cid)))
+  (define path (lambda (cid) (string-append (fpath "gate/") cid)))
   (define state (lambda (cid) (match (fs-read-text (path cid)) ((ok t) t) ((err e) ""))))
   (define forget (lambda (cid) (fs-delete (path cid))))
 
@@ -49,7 +50,7 @@
       (let (w (words (car ls)))
         (if (and (= (length w) 2) (string=? (list-get w 0) name)) (list-get w 1) (key-of name (cdr ls)))))))
   (define known-key (lambda (name)
-    (key-of name (lines (match (fs-read-text "field/gate-keys") ((ok t) t) ((err e) ""))))))
+    (key-of name (lines (match (fs-read-text (fpath "gate-keys")) ((ok t) t) ((err e) ""))))))
 
   (define nonce-for (lambda (me cid)
     (match (sign me (string-append "field-gate nonce " (string-append (u64->string (now)) cid)))
@@ -139,7 +140,7 @@
 
   (define gate-serve (lambda (addr)
     (begin
-      (fs-mkdir "field/gate")
-      (match (fs-list "field/gate") ((ok es) (clear es)) ((err e) "none"))
+      (fs-mkdir (fpath "gate"))
+      (match (fs-list (fpath "gate")) ((ok es) (clear es)) ((err e) "none"))
       (tcp-listen addr))))
 )
