@@ -13,7 +13,7 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 ## Unreleased
 
 **Needs** a theater-repl whose Theater has set-active "active-tls" (experiment 0270, theater#268):
-wisp RELEASE or later.
+wisp **v0.1.52** or later (`WISP`). CI runs on v0.1.52.
 
 **The gate**
 - It upgrades with `(tcp-set-active cid "active-tls")`. Theater queues the TLS upgrade before the
