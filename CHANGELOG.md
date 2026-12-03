@@ -10,6 +10,21 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## Unreleased
+
+**Needs** a theater-repl whose Theater has set-active "active-tls" (experiment 0270, theater#268):
+wisp RELEASE or later.
+
+**The gate**
+- It upgrades with `(tcp-set-active cid "active-tls")`. Theater queues the TLS upgrade before the
+  read loop starts, so the handshake comes first, under Theater's deadline. No client hello is
+  read as plain bytes any more (v0.1.0 lost about 1 in 4 dials that way), and a silent client
+  still holds up no one.
+
+**Tests**
+- `test-gate` drops its retries: a dial that fails in TLS is a failure. The silent-client check
+  now needs every dial to get through.
+
 ## v0.1.0 — 2026-12-03
 
 The first tagged release: the field as a library other projects pin (experiment ticket 0268).

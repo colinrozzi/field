@@ -63,13 +63,12 @@
   (define gate-connection (lambda (cid)
     (begin
       (tcp-activate cid)
-      ; push mode BEFORE the upgrade, on purpose. Upgrading a passive connection makes Theater
-      ; handshake inline in this handler with no deadline, so one silent client would stall
-      ; every other (beck, 12-03). The cost: the reader sometimes takes the client's hello as
-      ; plain bytes and that dial fails ("tls failed", about 1 in 4); the peer retries next
-      ; tick. Theater's set-active "active-tls" (0270) will do both in order with a deadline.
-      (tcp-set-active cid "active")
-      (match (tcp-tls-server cid)
+      ; push mode with the TLS upgrade queued first (Theater 0270): the read loop's first act is
+      ; the handshake, under Theater's deadline, so no byte is read as plain and no handler waits
+      ; on a silent client. Not "active" then tcp-tls-server (the reader can take the hello as
+      ; plain bytes), nor tcp-tls-server on a passive connection (an inline handshake with no
+      ; deadline: one silent client stalls every other, beck 12-03).
+      (match (tcp-set-active cid "active-tls")
         ((err e) (drop cid))
         ((ok x) (begin (fs-write (path cid) "tls") "upgrading"))))))
 
