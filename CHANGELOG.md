@@ -5,12 +5,12 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 (chat, docs, feed and their models, marked `NOT CORE (0268)`) are not covered by these versions.
 
 `WISP` at the root names the oldest wisp (theater-repl) release this commit runs on, as one line
-(`v0.1.50`), for consumers' checks to read; CI refuses a test pin older than it.
+(e.g. `v0.1.52`), for consumers' checks to read; CI refuses a test pin older than it.
 
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## Unreleased
+## v0.1.1 — 2026-12-03
 
 **Needs** a theater-repl whose Theater has set-active "active-tls" (experiment 0270, theater#268):
 wisp **v0.1.52** or later (`WISP`). CI runs on v0.1.52.
@@ -20,6 +20,10 @@ wisp **v0.1.52** or later (`WISP`). CI runs on v0.1.52.
   read loop starts, so the handshake comes first, under Theater's deadline. No client hello is
   read as plain bytes any more (v0.1.0 lost about 1 in 4 dials that way), and a silent client
   still holds up no one.
+
+**`WISP`** (#55): the oldest wisp release a commit runs on, one line, for consumers' checks.
+
+**Rules:** colin's laptop key 941e138f approves beside his phone (#54, experiment 0273).
 
 **Tests**
 - `test-gate` drops its retries: a dial that fails in TLS is a failure. The silent-client check
