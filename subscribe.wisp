@@ -114,6 +114,8 @@
       "name = \"field-forwarder\"\nversion = \"0.1.0\"\npackage = \"built-in\"\n"
       "initial_state = \"start forwarder.wisp\\nreport " (self) " " token "\"\n"
       "[[handler]]\ntype = \"tcp\"\n"
+      ; allowed_listen too: tcp-transfer checks the receiver's allowed_listen against an accepted
+      ; connection, and without the list the forwarder could listen anywhere (lux asked, 12-03)
       "allowed_connect = [\"" (vector-ref EN 2) "\"]\nallowed_listen = [\"" (vector-ref EN 2) "\"]\n"
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
