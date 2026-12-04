@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# tests/test-boot — the node as server3 runs it: an actor spawned from a manifest with server3's
+# node.toml grants (0281, lux), its start file serving with field-node-serve, so the door and the
+# forwarders it spawns live under those grants. With message-server senders = ["children"]:
+#   - the door answers head on the address, an admit through it is stored
+#   - a sub gets a forwarder whose frames arrive (every message is parent-child: the door and the
+#     forwarders, siblings, never message each other)
+# and with today's senders = [] (no child may message the node), the door can't reach the node.
+#   tests/test-boot   (THEATER_REPL: v0.1.53+)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+B=$("$TR" -p "$P" new boot)
+"$TR" -p "$P" eval "$B" '(msg-register)' >/dev/null; "$TR" -p "$P" eval "$B" '(define on-message (lambda (e) (bytes->string (car e))))' >/dev/null
+BA=$("$TR" -p "$P" eval "$B" '(self)' | tr -d '"')
+node() {   # node NAME PORT SENDERS: a node actor under node.toml's grants -> its start report
+  FIELD_SERVE=door "$H/tests/node-start" "$1" "$2" "$T/root" "$1" \
+    | sed 's|^(field-node-serve \(.*\))$|(define R (field-node-serve \1))\n(fs-write "out-'"$1"'" (match R ((ok a) (string-append "ok " a)) ((err e) (string-append "err " e))))|' > "$T/root/serve-$1.wisp"
+  # server3's node.toml (lib/server3-manifests, site/server3/grants/node), its paths and address
+  # this daemon's, and senders as given
+  cat > "$T/$1.toml" <<M
+name = "node"
+version = "0.1.0"
+package = "built-in"
+initial_state = "start serve-$1.wisp\\nreport $BA"
+# the runtime capability (spawn), which a manifest gets only by an explicit policy (0281); mutate is
+# every actor's until Theater's children-only scope lands (lux, tova 12-03), then this narrows to it
+[permission_policy.runtime]
+type = "restrict"
+[permission_policy.runtime.config]
+inspect = false
+mutate = true
+[[handler]]
+type = "assembler"
+[[handler]]
+type = "filesystem"
+path = "$T/root"
+[[handler]]
+type = "http-client"
+allowed_hosts = []
+[[handler]]
+type = "lifecycle"
+monitor = false
+[[handler]]
+type = "message-server"
+senders = $3
+[[handler]]
+type = "podman"
+enabled = false
+[[handler]]
+type = "process"
+allowed_programs = ["df"]
+max_processes = 2
+[[handler]]
+type = "rpc"
+callers = []
+[[handler]]
+type = "runtime"
+[[handler]]
+type = "self"
+[[handler]]
+type = "store"
+[[handler]]
+type = "tcp"
+allowed_listen = ["127.0.0.1:$2"]
+allowed_connect = []
+client_tls = { enabled = true, skip_verify = false, auto_handshake = false }
+[[handler]]
+type = "terminal"
+[[handler]]
+type = "timer"
+M
+  echo "spawn $1: $("$TR" -p "$P" eval "$B" "(spawn-actor \"$T/$1.toml\")" | cut -c1-300)" >&2
+  for i in $(seq 1 40); do ss -ltn | grep -q ":$2 " && break; sleep 0.25; done; }
+NC=$(free); NE=$(free)
+node good "$NC" '["children"]'
+node empty "$NE" '[]'
+sleep 3; "$TR" -p "$P" read "$B" --after 0 | cut -c1-300 >&2; for n in good empty; do echo "out-$n: $(cat "$T/root/out-$n" 2>&1)" >&2; done; tail -3 "$T/root/serve-good.wisp" >&2
+K=$("$TR" -p "$P" new keys)
+python3 -I - "$TR" "$P" "$K" "$NC" "$NE" <<'PY'
+import hashlib, socket, subprocess, sys, time
+tr, port, keys, nc, ne = sys.argv[1:]
+bad = []
+def check(name, cond, info=""):
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"  ({info})"))
+    if not cond: bad.append(name)
+def ev(form): return subprocess.run([tr, "-p", port, "eval", keys, form], capture_output=True, text=True).stdout.strip().strip('"')
+def req(node, data, wait=5):
+    try:
+        c = socket.create_connection(("127.0.0.1", int(node)), timeout=wait); c.sendall(data)
+        r = c.recv(300); c.close(); return r
+    except Exception as e:
+        return str(e).encode()
+W = ev('(match (key-new "w") ((ok p) p) ((err e) e))')
+def admit(node, scope, body):
+    text = f"field 1\nauthor {W}\nscope {scope}\nkind x.note\ntime {int(time.time() * 1000)}\nbody {len(body.encode())}\n{body}"
+    eid = hashlib.sha256(text.encode()).hexdigest(); sig = ev(f'(match (sign "w" "{eid}") ((ok v) v) ((err e) e))')
+    return eid, req(node, f"admit {sig} {len(text.encode())}\n".encode() + text.encode())
+check("under senders [\"children\"]: the door answers head", req(nc, b"head\n").startswith(b"ok "), req(nc, b"head\n"))
+a, r = admit(nc, "x/boot", "under node.toml")
+check("an admit through the door is stored", r.startswith(b"ok 64"), r)
+s = socket.create_connection(("127.0.0.1", int(nc)), timeout=10); s.sendall(b"sub - -\n")
+buf = b""; end = time.time() + 6
+s.settimeout(0.5)
+while time.time() < end:
+    try:
+        d = s.recv(65536)
+        if not d: break
+        buf += d
+    except socket.timeout: pass
+check("a sub gets a forwarder, and its frames arrive", buf.startswith(b"ok 0\n") and a.encode() in buf, buf[:120])
+b, r2 = admit(nc, "x/live", "live")
+time.sleep(2)
+try: buf += s.recv(65536)
+except Exception: pass
+check("a live admit reaches the subscriber", b.encode() in buf, buf[-120:])
+r = req(ne, b"head\n")
+check("under senders [] (today's node.toml): the door can't reach the node", not r.startswith(b"ok "), r)
+sys.exit(1 if bad else 0)
+PY
+[ $? = 0 ] && echo "test-boot: ok" || { echo "test-boot: FAILED"; exit 1; }
