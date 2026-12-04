@@ -4,6 +4,10 @@
 ; does both: "server3" pulls server3's events into our store, and
 ; "server3-push" pulls our events into server3's store (peer-pull with the two
 ; ends swapped). Ticket 0051; before it, an SSH tunnel and a peer on each side.
+; Since 0281 "server3-push" follows by subscription (peer-follow): a sub on our own door sends
+; each event here as it is admitted, and each goes to server3 through the gate, so there is no
+; watch or pull loop for that direction. "server3" still pulls on a watch until server3's node
+; serves sub (it waits for Theater's children-only runtime scope).
 (require peer "experiment/field/peer.wisp")
 (event-buffer 64)
 (fs-mkdir "field/peers")
@@ -25,26 +29,26 @@
   (let (r (peer-pull IN GATE LOCAL WANTS))
     (begin (if (string=? r "more") (set-interval "catchup-in" 50) (clear-interval "catchup-in"))
            (if (= (pending? IN) 1) (set-interval "blobs-in" 3000) (clear-interval "blobs-in")) r))))
-(define pull-out (lambda ()
-  (let (r (peer-pull OUT LOCAL GATE SENDS))
-    (begin (if (string=? r "more") (set-interval "catchup-out" 50) (clear-interval "catchup-out"))
-           (if (= (pending? OUT) 1) (set-interval "blobs-out" 3000) (clear-interval "blobs-out")) r))))
+; server3-push: subscribe again if the stream closed, copy pending blobs, retry refusals
+(define follow-out (lambda ()
+  (let (r (peer-follow-tick OUT LOCAL GATE SENDS))
+    (begin (if (= (pending? OUT) 1) (set-interval "blobs-out" 3000) (clear-interval "blobs-out")) r))))
 ; Woken by watches: on server3's store (something new there) and on ours.
 (peer-unwatch IN)
 (peer-unwatch OUT)
 (define on-data (lambda (e)
   (if (string=? (car e) (peer-watching IN)) (pull-in)
-    (if (string=? (car e) (peer-watching OUT)) (pull-out) "other"))))
+    (peer-follow-data OUT e))))
 (define on-close (lambda (e)
   (if (string=? (car e) (peer-watching IN)) (peer-unwatch IN)
-    (if (string=? (car e) (peer-watching OUT)) (peer-unwatch OUT) "other"))))
+    (peer-follow-closed OUT e))))
 ; the minute tick is the backstop, and re-opens a watch that closed
 (define on-tick (lambda (name)
   (if (or (string=? name "catchup-in") (string=? name "blobs-in")) (pull-in)
-    (if (or (string=? name "catchup-out") (string=? name "blobs-out")) (pull-out)
-      (begin (peer-watch IN GATE) (peer-watch OUT LOCAL) (pull-in) (pull-out))))))
+    (if (string=? name "blobs-out") (follow-out)
+      (begin (peer-watch IN GATE) (pull-in) (follow-out))))))
 (peer-watch IN GATE)
-(peer-watch OUT LOCAL)
+(peer-follow OUT LOCAL GATE SENDS)
 (set-interval "follow" 60000)
 ; A receive that hears nothing for 20 s gives up (wisp #139), so a
 ; half-open connection can't hold this session (it held it 5 h on 2026-11-17):
