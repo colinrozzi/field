@@ -423,6 +423,9 @@
           (field-subscribe-enable root addr fdir)
           (fs-mkdir (string-append (field-dir) "-door"))
           (fs-write (string-append (field-dir) "-door/door.wisp") src)
+          ; where the door's node and address come from: a file written before it is spawned, not a
+          ; message, which any local actor could send first (lux)
+          (fs-write (string-append (field-dir) "-door/door.conf") (string-append (self) " " addr))
           (match (random-bytes 16)
             ((err e) (err "no randomness"))
             ((ok b)
@@ -442,7 +445,7 @@
   (define field-node-message (lambda (e)
     (let (m (bytes->string (car e)))
       (if (string=? m (string-append "start ready " (vector-ref DOOR 0) " " (vector-ref DOOR 1)))
-        (begin (msg-send (vector-ref DOOR 0) (string-append "door " (self) " " (vector-ref DOOR 2))) "door started")
+        "door started"
         (field-sub-message e)))))
 
   ; (field-serve store listen-addr): recover, then listen (the node on TCP itself, as before 0275
