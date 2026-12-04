@@ -190,8 +190,9 @@
   ; children and nobody else (senders), and the door and forwarders are siblings (0281). So:
   ;   "start ready <fwd> <token>"  a forwarder's start report, to the node: tell the door
   ;                                "ready <fwd> <token>", and the door hands it the connection
-  ;   "handed <fwd>"               from the door: send the forwarder "sub <node> <token> <after>
-  ;                                <prefixes>"
+  ;   "handed <fwd> <token>"       from the door (with the token from "ready", lux: on a daemon
+  ;                                with no senders rule anyone could send it): send the forwarder
+  ;                                "sub <node> <token> <after> <prefixes>"
   ;   "closed <fwd> <token> <at|-> <why>"  a forwarder that is done
   (define field-sub-message (lambda (e)
     (let (w (split-from (bytes->string (car e)) b-space 0 (list)))
@@ -200,15 +201,15 @@
           ((none) "ignored: not a forwarder")
           ((some tok) (if (not (string=? tok (list-get w 3))) "ignored: wrong token"
                         (begin (msg-send (vector-ref EN 8) (string-append "ready " (list-get w 2) " " tok)) "ready"))))
-      (if (and (= (length w) 2) (string=? (list-get w 0) "handed"))
+      (if (and (= (length w) 3) (string=? (list-get w 0) "handed"))
         (let (a (list-get w 1))
           (match (map-get ARGS a)
             ((none) "ignored: not a forwarder")
             ((some ap) (match (map-get FWDS a)
               ((none) "ignored")
-              ((some tok) (begin (map-delete! ARGS a)
+              ((some tok) (if (not (string=? tok (list-get w 2))) "ignored: wrong token" (begin (map-delete! ARGS a)
                                  (msg-send a (string-append "sub " (self) " " tok " " (list-get ap 0) " " (list-get ap 1)))
-                                 "handed"))))))
+                                 "handed")))))))
       (if (and (= (length w) 5) (string=? (list-get w 0) "closed"))
         (let (a (list-get w 1))
           (match (map-get FWDS a)
