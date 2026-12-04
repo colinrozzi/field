@@ -49,10 +49,11 @@
           "" (split-on text b-nl 0 (list)))))
   (define retired-path (lambda (dir) (string-append dir "/.retired")))
   (define from-ok? (lambda (dir from author)
+    (if (= (chat-name? from) 0) 0   ; a name, before it becomes a path (lux)
     (if (in? author (map car (id-keys (ids-dir) from))) 1
       (if (and (in? author (lines (read-or (string-append (ids-dir) "/" from "/ever") "")))
                (not (in? (string-append from " " author) (lines (read-or (retired-path dir) "")))))
-        1 0))))
+        1 0)))))
   ; (group-retire dir scope text): an id.retire read, in order; only the name in its scope
   (define group-retire (lambda (dir scope text)
     (let (n (rest-of scope 3))
