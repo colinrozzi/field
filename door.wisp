@@ -144,7 +144,7 @@
                       ((ok x)
                         (begin
                           (map-delete! BUF (list-get p 0)) (map-delete! HANDED (list-get p 0))
-                          (msg-send (vector-ref D 0) (string-append "handed " (list-get w 1)))
+                          (msg-send (vector-ref D 0) (string-append "handed " (list-get w 1) " " (list-get w 2)))
                           "handed")))))))
             "ignored"))))))
 
