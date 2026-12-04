@@ -1,0 +1,138 @@
+; door.wisp — the node's TCP front door (experiment 0275 stage 2, doc/field-subscribe). Its own
+; actor, started by field-node-serve (server.wisp), which then sends it "door <node> <addr>". It
+; listens on addr (loopback; the gate stays the only way in from outside), frames each
+; connection's bytes into whole requests in the line protocol, and passes each to the node with
+; msg-request, writing back the reply. It parses nothing else: every check is the node's (lux 1).
+;   sub <after> <prefixes>  asks the node for a forwarder ("forwarder ..."), and once that reports
+;                           "start ready" here, hands it the connection (tcp-transfer)
+;   watch                   the door subscribes itself once; each "seen <id>" goes to every
+;                           watching connection as an unasked "ok 64\n<id>"
+; Bounds (lux): a connection whose unanswered bytes exceed MAX-REQUEST (MAX-BLOB + 200 for a
+; put-blob) is answered "request too large" and closed, never forwarded; Theater's max_connections
+; in the door's manifest caps the connections. Its manifest has no runtime: it can't spawn, stop or
+; kill anything.
+(event-buffer 64)
+(msg-register)
+(tcp-set-write-timeout 10000)
+
+(define MAX-REQUEST 20000)
+(define MAX-BLOB 2097152)
+; 0 the node's actor, 1 the listen address, 2 watching (0/1 subscribed)
+(define D (vector "" "" 0))
+; connection -> its unanswered bytes; -1 marks one handed to a forwarder
+(define BUF (hash-map))
+; forwarders not yet started: actor -> (list cid token after prefixes)
+(define PEND (hash-map))
+(define WATCH (hash-map))
+
+(define b-nl (string-ref "\n" 0))
+(define b-space (string-ref " " 0))
+(define split-from (lambda (s b i acc)
+  (let (j (string-index s b i))
+    (let (end (if (< j 0) (string-len s) j))
+      (let (acc2 (if (< i end) (list-push acc (substring s i end)) acc))
+        (if (< j 0) acc2 (split-from s b (+ j 1) acc2)))))))
+(define num->str (lambda (n)
+  (if (< n 10) (substring "0123456789" n (+ n 1))
+    (string-append (num->str (/ n 10)) (num->str (- n (* 10 (/ n 10))))))))
+(define digits-from (lambda (s i acc)
+  (if (= i (string-len s)) acc
+    (let (d (- (s32 (string-ref s i)) 48))
+      (if (or (< d 0) (< 9 d)) -1 (digits-from s (+ i 1) (+ (* acc 10) d)))))))
+(define str->num (lambda (s) (if (or (= (string-len s) 0) (< 9 (string-len s))) -1 (digits-from s 0 0))))
+(define has-prefix (lambda (s p)
+  (if (< (string-len s) (string-len p)) 0 (string=? (substring s 0 (string-len p)) p))))
+(define reply (lambda (word p) (string-append word " " (num->str (string-len p)) "\n" p)))
+(define not (lambda (b) (if b 0 1)))
+
+; one request to the node -> its reply text (an empty answer, which only a failure gives, is
+; turned into an err so the client isn't left waiting)
+(define ask (lambda (text)
+  (match (msg-request (vector-ref D 0) text)
+    ((ok b) (let (r (bytes->string b)) (if (string=? r "") (reply "err" "the node gave no answer") r)))
+    ((err e) (reply "err" "the node is unreachable")))))
+
+(define close-conn (lambda (cid) (begin (map-delete! BUF cid) (map-delete! WATCH cid) (tcp-close cid) "closed")))
+
+; sub on cid: ask the node for a forwarder; the connection waits for its start report
+(define sub (lambda (cid w)
+  (if (< (length w) 3) (begin (tcp-send cid (reply "err" "sub wants <after> <prefixes>")) "refused")
+    (let (r (ask (string-append "forwarder " (list-get w 1) " " (list-get w 2) "\n")))
+      (if (= (has-prefix r "ok ") 0) (begin (tcp-send cid r) "refused")
+        (let (j (string-index r b-nl 0))
+          (let (aw (split-from (substring r (+ j 1) (string-len r)) b-space 0 (list)))
+            (if (< (length aw) 2) (begin (tcp-send cid (reply "err" "no forwarder")) "refused")
+              (begin
+                (map-set! BUF cid -1)
+                (map-set! PEND (list-get aw 0) (list cid (list-get aw 1) (list-get w 1) (list-get w 2)))
+                "pending")))))))))
+
+; handle every whole request in buf -> what is left, or -1 once the connection is a forwarder's
+(define drain (lambda (cid buf)
+  (let (j (string-index buf b-nl 0))
+    (if (< j 0) buf
+      (let (w (split-from (substring buf 0 j) b-space 0 (list)))
+        (let (rest (substring buf (+ j 1) (string-len buf)))
+          (if (null? w) (drain cid rest)
+            (let (verb (list-get w 0))
+              (if (or (string=? verb "admit") (string=? verb "put-blob"))
+                (let (n (if (< (length w) 3) -1 (str->num (list-get w 2))))
+                  (if (< n 0) (begin (tcp-send cid (reply "err" (string-append verb " wants <name> <len>"))) (drain cid rest))
+                    (if (< (if (string=? verb "admit") MAX-REQUEST MAX-BLOB) n)
+                      (begin (tcp-send cid (reply "err" "request too large")) (close-conn cid) -1)
+                      (if (< (string-len rest) n) buf
+                        (begin
+                          (tcp-send cid (ask (string-append (substring buf 0 j) "\n" (substring rest 0 n))))
+                          (drain cid (substring rest n (string-len rest))))))))
+                (if (string=? verb "sub") (begin (sub cid w) -1)
+                  (if (string=? verb "watch")
+                    (begin
+                      (if (= (vector-ref D 2) 0)
+                        (begin (ask (string-append "subscribe " (self) " - -\n")) (vector-set! D 2 1)) 0)
+                      (map-set! WATCH cid 1)
+                      (tcp-send cid (ask "head\n"))
+                      (drain cid rest))
+                    (begin (tcp-send cid (ask (string-append (substring buf 0 j) "\n"))) (drain cid rest)))))))))))))
+
+(define limit-for (lambda (buf) (if (= (has-prefix buf "put-blob ") 1) (+ MAX-BLOB 200) MAX-REQUEST)))
+
+(define on-connection (lambda (cid) (begin (tcp-set-active cid "active") (map-set! BUF cid "") "connected")))
+(define on-data (lambda (e)
+  (let (cid (car e))
+    (match (map-get BUF cid)
+      ((none) "dropped")
+      ((some old)
+        (if (= old -1) "dropped: a forwarder's"
+          (let (left (drain cid (string-append old (bytes->string (car (cdr e))))))
+            (if (= left -1) "handed on"
+              (if (< (limit-for left) (string-len left))
+                (begin (tcp-send cid (reply "err" "request too large")) (close-conn cid) "too large")
+                (begin (map-set! BUF cid left) "data"))))))))))
+(define on-close (lambda (e) (begin (map-delete! BUF (car e)) (map-delete! WATCH (car e)) "closed")))
+
+(define tell-watchers (lambda (cs m) (if (null? cs) "told" (begin (tcp-send (car cs) m) (tell-watchers (cdr cs) m)))))
+(define on-message (lambda (e)
+  (let (m (bytes->string (car e)))
+    (let (w (split-from m b-space 0 (list)))
+      (if (and (= (length w) 3) (string=? (list-get w 0) "door") (string=? (vector-ref D 0) ""))
+        (begin (vector-set! D 0 (list-get w 1)) (vector-set! D 1 (list-get w 2))
+               (match (tcp-listen (list-get w 2)) ((ok x) "listening") ((err x) (string-append "can't listen: " x))))
+        (if (and (= (length w) 2) (string=? (list-get w 0) "seen"))
+          (tell-watchers (map-keys WATCH) (reply "ok" (list-get w 1)))
+          ; "start ready <forwarder> <token>": hand it its connection, then tell it what to send
+          (if (and (= (length w) 4) (string=? (list-get w 0) "start") (string=? (list-get w 1) "ready"))
+            (match (map-get PEND (list-get w 2))
+              ((none) "ignored")
+              ((some p)
+                (if (not (string=? (list-get w 3) (list-get p 1))) "ignored: wrong token"
+                  (begin
+                    (map-delete! PEND (list-get w 2))
+                    (match (tcp-transfer (list-get p 0) (list-get w 2))
+                      ((err x) (close-conn (list-get p 0)))
+                      ((ok x)
+                        (begin
+                          (map-delete! BUF (list-get p 0))
+                          (msg-send (list-get w 2) (string-append "sub " (vector-ref D 0) " " (list-get p 1) " "
+                                                                  (list-get p 2) " " (list-get p 3)))
+                          "handed")))))))
+            "ignored")))))))

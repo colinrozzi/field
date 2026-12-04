@@ -42,7 +42,8 @@
 ; still follows from its own cursor, so a lost one costs nothing. Bytes so far wait in field/conn/<cid>, as a request can
 ; arrive in pieces.
 (module server
-  (provide field-connection field-data field-closed field-serve field-tick field-subscribe-enable field-subscribe-max field-sub-manifest field-sub-message)
+  (provide field-connection field-data field-closed field-serve field-tick field-node-serve field-request
+           field-node-message field-subscribe-max field-sub-manifest field-door-manifest)
   (require paths "./paths.wisp")   ; the store's directory (0268): fpath, field-dir
   (require store "./store.wisp")
   (require subscribe "./subscribe.wisp")   ; sub: live pushes through forwarders (0275), opt-in
@@ -164,6 +165,27 @@
         (ok-reply (string-append (orz (list-get f 0)) " " (num->str (list-get f 2)) "\n"
                                  (pull-records (list-get f 1) 0 "")))))))
 
+  ; after <pos|-> <prefixes|-> <limit>: pull with prefixes, for the interface (0275 stage 2). The
+  ; limit is capped at AFTER-MAX: 50 events of at most MAX-REQUEST each keeps a reply under 1 MB
+  ; (lux) without trimming a page, which would let the cursor pass events it didn't send
+  (define AFTER-MAX 50)
+  (define b-comma (string-ref "," 0))
+  (define any-prefix? (lambda (scope ps)
+    (if (null? ps) 0 (if (= (has-prefix scope (car ps)) 1) 1 (any-prefix? scope (cdr ps))))))
+  (define keep-wanted (lambda (es ps i out)
+    (if (>= i (length es)) out
+      (keep-wanted es ps (+ i 1)
+        (if (or (null? ps) (= (any-prefix? (list-get (list-get es i) 1) ps) 1)) (list-push out (list-get es i)) out)))))
+  (define do-after (lambda (w)
+    (if (< (length w) 4) (err-reply "after wants <pos> <prefixes> <limit>")
+      (let (n (str->num (list-get w 3)))
+        (if (< n 1) (err-reply "after wants a limit of 1 or more")
+          (let (ps (if (string=? (list-get w 2) "-") (list) (split-from (list-get w 2) b-comma 0 (list))))
+            (if (< 16 (length ps)) (err-reply "after takes at most 16 prefixes")
+              (let (f (field-follow-n (dash (list-get w 1)) "" "" (if (< AFTER-MAX n) AFTER-MAX n)))
+                (ok-reply (string-append (orz (list-get f 0)) " " (num->str (list-get f 2)) "\n"
+                                         (pull-records (keep-wanted (list-get f 1) ps 0 (list)) 0 "")))))))))))
+
   ; ── watchers: connections told about each new event ──────────────────
   (define WATCHERS (fpath "watchers"))
   (define watchers (lambda ()
@@ -211,7 +233,7 @@
         (if (= (string-len r) 64)
           (let (after (field-seen-head))
             (begin
-              (if (string=? after before) "known" (begin (tell-watchers after) (field-sub-notify)))
+              (if (string=? after before) "known" (begin (tell-watchers after) (field-sub-notify after)))
               (ok-reply r)))
           (err-reply r))))))
 
@@ -234,10 +256,8 @@
                           (tcp-send cid (do-put-blob w (substring buf (+ j 1) (+ (+ j 1) n))))
                           (drain store cid (substring buf (+ (+ j 1) n) (string-len buf)))))))
                 (if (string=? verb "sub")
-                  ; the connection becomes the forwarder's: whatever follows sub on it is dropped
-                  (match (field-sub-request cid w)
-                    ((ok x) (begin (map-set! SAVED cid -1) (fs-delete (conn-path cid)) ""))
-                    ((err why) (begin (tcp-send cid (err-reply why)) (drain store cid (rest)))))
+                  (begin (tcp-send cid (err-reply "sub is served by the node's door (field-node-serve)"))
+                         (drain store cid (rest)))
                 (if (string=? verb "admit")
                   (let (n (if (< (length w) 3) -1 (str->num (list-get w 2))))
                     (if (< n 0)
@@ -249,22 +269,56 @@
                           (drain store cid (substring buf (+ (+ j 1) n) (string-len buf)))))))
                   (begin
                     (tcp-send cid
-                      (if (string=? verb "head") (ok-reply (field-seen-head))
-                        (if (string=? verb "follow") (do-follow w)
-                        (if (string=? verb "scope") (do-scope w)
-                        (if (string=? verb "scope-pull") (do-scope-pull w)
-                        (if (string=? verb "pull") (do-pull w)
-                          (if (string=? verb "get") (do-get w)
-                          (if (string=? verb "blob")
-                            (if (< (length w) 2) (err-reply "blob wants <sha256>")
-                              (match (field-blob-get (list-get w 1)) ((ok b) (ok-reply b)) ((err e) (err-reply e))))
-                            (if (string=? verb "has-blob")
-                              (if (< (length w) 2) (err-reply "has-blob wants <sha256>") (ok-reply (num->str (field-blob-exists (list-get w 1)))))
-                            (if (string=? verb "watch")
-                              (begin (fs-append WATCHERS (string-append cid "\n"))
-                                     (ok-reply (field-seen-head)))
-                              (err-reply "unknown request")))))))))))
+                      (if (string=? verb "watch")
+                        (begin (fs-append WATCHERS (string-append cid "\n"))
+                               (ok-reply (field-seen-head)))
+                        (answer w)))
                     (drain store cid (rest))))))))))))))
+
+  ; a request with no body -> its reply; the same answers on TCP and through the interface
+  (define answer (lambda (w)
+    (let (verb (list-get w 0))
+      (if (string=? verb "head") (ok-reply (field-seen-head))
+        (if (string=? verb "follow") (do-follow w)
+        (if (string=? verb "scope") (do-scope w)
+        (if (string=? verb "scope-pull") (do-scope-pull w)
+        (if (string=? verb "pull") (do-pull w)
+        (if (string=? verb "after") (do-after w)
+          (if (string=? verb "get") (do-get w)
+          (if (string=? verb "blob")
+            (if (< (length w) 2) (err-reply "blob wants <sha256>")
+              (match (field-blob-get (list-get w 1)) ((ok b) (ok-reply b)) ((err e) (err-reply e))))
+            (if (string=? verb "has-blob")
+              (if (< (length w) 2) (err-reply "has-blob wants <sha256>") (ok-reply (num->str (field-blob-exists (list-get w 1)))))
+              (err-reply "unknown request")))))))))))))
+
+  ; ── the node's interface (0275 stage 2) ──────────────────────────────
+  ; (field-request e), from the start file's on-request: e is (request-id bytes), the bytes one
+  ; whole request in the line protocol (a line, plus admit's or put-blob's body) -> the reply.
+  ; Any actor in the daemon can call it, as anyone could reach the loopback port: the interface
+  ; is not a boundary (lux 7). The node only answers and sends one-way notices; it never makes a
+  ; request of its own (lux 2), so no request cycle can hold it.
+  (define STORE (vector "field"))
+  (define field-request (lambda (e)
+    (let (text (bytes->string (car (cdr e))))
+      (let (j (find-byte text b-nl 0))
+        (let (w (words (substring text 0 (if (< j 0) (string-len text) j))))
+          (let (body (if (< j 0) "" (substring text (+ j 1) (string-len text))))
+            (if (null? w) (err-reply "empty request")
+              (let (verb (list-get w 0))
+                (if (string=? verb "admit")
+                  (let (n (if (< (length w) 3) -1 (str->num (list-get w 2))))
+                    (if (or (< n 0) (not (= n (string-len body)))) (err-reply "admit wants <sig> <len>")
+                      (if (< MAX-REQUEST n) (err-reply "request too large")
+                        (do-admit (vector-ref STORE 0) w body))))
+                (if (string=? verb "put-blob")
+                  (let (n (if (< (length w) 3) -1 (str->num (list-get w 2))))
+                    (if (or (< n 0) (not (= n (string-len body)))) (err-reply "put-blob wants <sha256> <len>")
+                      (if (< MAX-BLOB n) (err-reply "the blob is too large") (do-put-blob w body))))
+                (if (string=? verb "subscribe") (field-sub-subscribe w)
+                (if (string=? verb "unsubscribe") (field-sub-unsubscribe w)
+                (if (string=? verb "forwarder") (field-sub-forwarder w)
+                  (answer w))))))))))))))
 
   (define field-connection (lambda (cid)
     (begin (tcp-activate cid) (tcp-set-active cid "active") "connected")))
@@ -338,7 +392,61 @@
           ((dir-entry name dir) (fs-delete (conn-path name))))
         (clear-conns es (+ i 1))))))
 
-  ; (field-serve store listen-addr): recover, then listen.
+  ; ── the node with a front door (0275 stage 2) ─────────────────────────
+  ; (field-node-serve store addr root fdir): the store answers requests (field-request, by
+  ; msg-request) and a door actor listens on addr (loopback) with today's line protocol, passing
+  ; each whole request to it. root: the daemon's fs root (absolute); fdir: this field's directory
+  ; under it. The start file defines on-request (field-request e), on-message (field-node-message
+  ; e) and on-tick (field-tick n). The door's manifest grants tcp on addr only (no connect, at most
+  ; DOOR-CONNS connections), message-server, a timer and its own code directory: no runtime (lux),
+  ; no process, no store.
+  (define DOOR-CONNS 128)
+  ; 0 the door's actor, 1 its token, 2 the listen address
+  (define DOOR (vector "" "" ""))
+  (define door-manifest (lambda (root token addr)
+    (string-append
+      "name = \"field-door\"\nversion = \"0.1.0\"\npackage = \"built-in\"\n"
+      "initial_state = \"start door.wisp\\nreport " (self) " " token "\"\n"
+      "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" addr "\"]\nmax_connections = " (num->str DOOR-CONNS) "\n"
+      "[[handler]]\ntype = \"message-server\"\n"
+      "[[handler]]\ntype = \"timer\"\n"
+      "[[handler]]\ntype = \"filesystem\"\npath = \"" root "/" (field-dir) "-door\"\n")))
+  (define field-door-manifest (lambda (root token addr) (door-manifest root token addr)))
+  (define field-node-serve (lambda (store addr root fdir)
+    (match (fs-read-text (string-append fdir "/door.wisp"))
+      ((err e) (err (string-append "can't read " fdir "/door.wisp")))
+      ((ok src)
+        (begin
+          (field-start store)
+          (vector-set! STORE 0 store)
+          (msg-register)
+          (field-subscribe-enable root addr fdir)
+          (fs-mkdir (string-append (field-dir) "-door"))
+          (fs-write (string-append (field-dir) "-door/door.wisp") src)
+          (match (random-bytes 16)
+            ((err e) (err "no randomness"))
+            ((ok b)
+              (let (token (substring (hmac-sha256 b "field-door") 0 32))
+                (let (rel (fpath "sub/door.toml"))
+                  (begin
+                    (fs-write rel (door-manifest root token addr))
+                    (let (r (spawn-actor (string-append root "/" rel)))
+                      (begin
+                        (fs-delete rel)
+                        (match r
+                          ((err e) (err "can't start the door"))
+                          ((ok a) (begin (vector-set! DOOR 0 a) (vector-set! DOOR 1 token) (vector-set! DOOR 2 addr)
+                                         (field-door-set! a) (ok a))))))))))))))))
+  ; messages to the node: the door's start report (then it is told where to listen), and
+  ; forwarders' "closed" (subscribe.wisp)
+  (define field-node-message (lambda (e)
+    (let (m (bytes->string (car e)))
+      (if (string=? m (string-append "start ready " (vector-ref DOOR 0) " " (vector-ref DOOR 1)))
+        (begin (msg-send (vector-ref DOOR 0) (string-append "door " (self) " " (vector-ref DOOR 2))) "door started")
+        (field-sub-message e)))))
+
+  ; (field-serve store listen-addr): recover, then listen (the node on TCP itself, as before 0275
+  ; stage 2; field-node-serve puts a door in front instead).
   (define field-serve (lambda (store addr)
     (begin
       (field-start store)

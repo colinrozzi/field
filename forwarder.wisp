@@ -23,7 +23,7 @@
 ; 0 the subscriber's connection, 1 the node's actor, 2 the node's address, 3 the token,
 ; 4 the cursor ("" = from the start), 5 the prefixes (a list; empty = all), 6 state:
 ; 0 waiting for sub, 1 running, 2 pumping, 3 done; 7 the connection to the node ("" = none)
-(define S (vector "" "" "" "" "" (list) 0 ""))
+(define S (vector "" "" "" "" "" (list) 0 "" ""))
 
 (define b-nl (string-ref "\n" 0))
 (define b-space (string-ref " " 0))
@@ -56,7 +56,6 @@
       (vector-set! S 6 3)
       (msg-send (vector-ref S 1) (string-append "closed " (self) " " (vector-ref S 3) " "
                                    (if (string=? (vector-ref S 4) "") "-" (vector-ref S 4)) " " why))
-      (if (string=? (vector-ref S 7) "") 0 (tcp-close (vector-ref S 7)))
       (if (string=? (vector-ref S 0) "") 0 (tcp-close (vector-ref S 0)))
       why))))
 ; a failed write's reason, as one of the fixed words the node logs (never the peer's text)
@@ -66,41 +65,18 @@
 (define write (lambda (text)
   (match (tcp-send (vector-ref S 0) text) ((ok x) "") ((err e) (why-of e)))))
 
-; one request to the node -> (list 1 payload) or (list 0 why)
-(define recv-more (lambda (conn buf need tries)
-  (if (>= (string-len buf) need) buf
-    (if (= tries 0) buf
-      (match (tcp-receive conn 65536)
-        ((ok bs) (if (= (length bs) 0) buf (recv-more conn (string-append buf (bytes->string bs)) need (- tries 1))))
-        ((err e) buf))))))
-(define recv-line (lambda (conn buf tries)
-  (if (>= (string-index buf b-nl 0) 0) buf
-    (if (= tries 0) buf
-      (match (tcp-receive conn 65536)
-        ((ok bs) (if (= (length bs) 0) buf (recv-line conn (string-append buf (bytes->string bs)) (- tries 1))))
-        ((err e) buf))))))
-(define node-conn (lambda ()
-  (if (string=? (vector-ref S 7) "")
-    (match (tcp-connect (vector-ref S 2))
-      ((ok c) (begin (vector-set! S 7 c) c))
-      ((err e) ""))
-    (vector-ref S 7))))
+; one request to the node -> (list 1 payload) or (list 0 why): by msg-request (0275 stage 2;
+; it no longer dials the node, so its tcp grant has no connect)
 (define ask (lambda (text)
-  (let (conn (node-conn))
-    (if (string=? conn "") (list 0 "no node")
-      (match (tcp-send conn text)
-        ((err e) (list 0 "no node"))
-        ((ok x)
-          (let (buf (recv-line conn "" 64))
-            (let (j (string-index buf b-nl 0))
-              (if (< j 0) (list 0 "no reply")
-                (let (head (split-from (substring buf 0 j) b-space 0 (list)))
-                  (let (n (if (< (length head) 2) -1 (digits-from (list-get head 1) 0 0)))
-                    (if (< n 0) (list 0 "bad reply")
-                      (let (all (recv-more conn buf (+ (+ j 1) n) 4096))
-                        (if (< (string-len all) (+ (+ j 1) n)) (list 0 "short reply")
-                          (list (if (string=? (list-get head 0) "ok") 1 0)
-                                (substring all (+ j 1) (+ (+ j 1) n)))))))))))))))))
+  (match (msg-request (vector-ref S 1) text)
+    ((err e) (list 0 "no node"))
+    ((ok b)
+      (let (r (bytes->string b))
+        (let (j (string-index r b-nl 0))
+          (if (< j 0) (list 0 "no reply")
+            (let (head (split-from (substring r 0 j) b-space 0 (list)))
+              (if (< (length head) 2) (list 0 "bad reply")
+                (list (if (string=? (list-get head 0) "ok") 1 0) (substring r (+ j 1) (string-len r))))))))))))
 
 ; write the page's records (from i in body) that are wanted -> "" or why a write failed
 (define frames (lambda (body i)
@@ -117,7 +93,8 @@
 
 ; pull pages from the cursor until the node has no more -> "idle", or finish's why
 (define pump-pages (lambda (pages)
-  (let (r (ask (string-append "pull " (if (string=? (vector-ref S 4) "") "-" (vector-ref S 4)) "\n")))
+  (let (r (ask (string-append "after " (if (string=? (vector-ref S 4) "") "-" (vector-ref S 4)) " "
+                               (if (null? (vector-ref S 5)) "-" (vector-ref S 8)) " 50\n")))
     (if (= (list-get r 0) 0) (finish "error")
       (let (p (list-get r 1))
         (let (j (string-index p b-nl 0))
@@ -145,14 +122,15 @@
 (define start (lambda (m)
   (if (not (= (vector-ref S 6) 0)) "ignored: already started"
     (let (w (split-from m b-space 0 (list)))
-      (if (or (< (length w) 6) (string=? (vector-ref S 0) "")) "ignored: bad sub"
+      (if (or (< (length w) 5) (string=? (vector-ref S 0) "")) "ignored: bad sub"
         (begin
           (vector-set! S 1 (list-get w 1))
-          (vector-set! S 2 (list-get w 2))
-          (vector-set! S 3 (list-get w 3))
-          (vector-set! S 4 (if (string=? (list-get w 4) "-") "" (list-get w 4)))
-          (vector-set! S 5 (if (string=? (list-get w 5) "-") (list) (split-from (list-get w 5) b-comma 0 (list))))
+          (vector-set! S 3 (list-get w 2))
+          (vector-set! S 4 (if (string=? (list-get w 3) "-") "" (list-get w 3)))
+          (vector-set! S 5 (if (string=? (list-get w 4) "-") (list) (split-from (list-get w 4) b-comma 0 (list))))
+          (vector-set! S 8 (list-get w 4))
           (vector-set! S 6 1)
+          (ask (string-append "subscribe " (self) " " (list-get w 3) " " (list-get w 4) "\n"))
           (set-interval "keep" KEEP-MS)
           (let (a (write "ok 0\n"))
             (if (not (string=? a "")) (finish a) (pump)))))))))
@@ -169,9 +147,7 @@
 (define on-message (lambda (e)
   (let (m (bytes->string (car e)))
     (if (= (has-prefix m "sub ") 1) (start m)
-      (if (string=? m "seen") (pump) "ignored")))))
+      (if (= (has-prefix m "seen") 1) (pump) "ignored")))))
 ; the subscriber only reads: anything it sends is ignored; its close ends the subscription
 (define on-data (lambda (e) "ignored"))
-(define on-close (lambda (e)
-  (if (string=? (car e) (vector-ref S 0)) (finish "closed")
-    (begin (if (string=? (car e) (vector-ref S 7)) (vector-set! S 7 "") 0) "node closed"))))
+(define on-close (lambda (e) (if (string=? (car e) (vector-ref S 0)) (finish "closed") "other")))
