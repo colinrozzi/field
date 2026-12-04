@@ -59,7 +59,7 @@
 ; reached by request, never this session's own disk, so a pull with the ends
 ; swapped (the desktop's server3-push) carries blobs too (ticket 0137).
 (module peer
-  (provide peer-request peer-pull peer-dial peer-state peer-watch peer-watching peer-unwatch peer-retry-refused peer-blobs-fast?)
+  (provide peer-request peer-pull peer-follow peer-follow-data peer-follow-closed peer-follow-tick peer-dial peer-state peer-watch peer-watching peer-unwatch peer-retry-refused peer-blobs-fast?)
   (require paths "./paths.wisp")   ; the store's directory (0268): fpath, field-dir
   (require str "std/str.wisp")   ; u64->string
 
@@ -389,6 +389,121 @@
                           (if (< 1 k) (pull-on name remote local wants (- k 1)) "more")
                           (begin (retry-refused name remote local) (with-refused name "copied"))))
                       (with-refused name "copy failed"))))))))))))
+
+
+  ; ── following by subscription (0275) ──────────────────────────────────
+  ; (peer-follow name remote local wants) opens `sub <cursor> <wants>` on the remote (subscribe.wisp),
+  ; which sends what it has after the cursor and then each new event as it is admitted. Frames come
+  ; as on-data, handled by (peer-follow-data name e); (peer-follow-closed name e) on its close;
+  ; (peer-follow-tick name remote local wants) on a slow tick resubscribes a closed one and copies
+  ; pending blobs. Each frame is checked before anything else (lux): its header is a hint only, the
+  ; file must hash to the id it names, a len over MAX-EVENT is skipped without being read into
+  ; memory, and the event goes through the local node's admit like any other. A frame that fails a
+  ; check is recorded in .refused and the stream goes on. The cursor moves only on `at`, after
+  ; the page it ends was admitted, so a resume repeats at most part of a page and skips nothing.
+  (define not (lambda (b) (if b 0 1)))
+  (define MAX-EVENT 20000)   ; the node's MAX-REQUEST: no admit can be longer
+  ; name -> (vector conn buf skip local-conn state): state 0 waiting for "ok 0", 1 framing, 2 closed
+  (define FOL (hash-map))
+  (define fol (lambda (name) (match (map-get FOL name) ((some v) v) ((none) (vector "" "" 0 "" 2)))))
+  (define following? (lambda (name) (if (= (vector-ref (fol name) 4) 2) 0 1)))
+  (define fol-stop (lambda (name why)
+    (let (v (fol name))
+      (begin
+        (if (string=? (vector-ref v 0) "") 0 (tcp-close (vector-ref v 0)))
+        (if (string=? (vector-ref v 3) "") 0 (tcp-close (vector-ref v 3)))
+        (map-delete! FOL name)
+        why))))
+  (define hex64? (lambda (s)
+    (if (= (string-len s) 64) (hexes? s 0) 0)))
+  (define hexes? (lambda (s i)
+    (if (>= i (string-len s)) 1
+      (let (c (s32 (string-ref s i)))
+        (if (or (and (>= c 48) (<= c 57)) (and (>= c 97) (<= c 102))) (hexes? s (+ i 1)) 0)))))
+  ; an event file "sig <hex>\n<text>" whose text hashes to id -> 1
+  (define file-is? (lambda (file id)
+    (let (j (find-byte file b-nl 0))
+      (if (or (< j 0) (= (has-prefix file "sig ") 0)) 0
+        (if (string=? (sha256 (substring file (+ j 1) (string-len file))) id) 1 0)))))
+  (define all-digits? (lambda (s i)
+    (if (>= i (string-len s)) (if (< 0 (string-len s)) 1 0)
+      (let (c (s32 (string-ref s i))) (if (and (>= c 48) (<= c 57)) (all-digits? s (+ i 1)) 0)))))
+  (define add-blobs (lambda (name hs)
+    (if (null? hs) "none" (begin (fs-append (blobs-path name) (join-lines hs "")) "added"))))
+  ; admit one frame's event after its checks -> "more", or a reason to stop
+  (define fol-admit (lambda (name v id file)
+    (if (= (hex64? id) 0) (begin (refuse name "-" "a frame with a bad id") "more")
+      (if (= (file-is? file id) 0) (begin (refuse name id "the file doesn't hash to its id") "more")
+        (let (r (admit-file (vector-ref v 3) file))
+          (if (string=? r "") (begin (add-blobs name (blob-links file 0 (list))) "more")
+            (if (= (transport? r) 1) "local failed"
+              (begin (refuse name id r) "more"))))))))
+  ; one frame from v's buffer -> "more" (go on), "wait" (needs bytes), or a reason to stop
+  (define fol-frame (lambda (name v)
+    (let (buf (vector-ref v 1))
+      (if (< 0 (vector-ref v 2))
+        ; skipping an oversized frame's bytes as they come, never holding them
+        (let (n (if (< (string-len buf) (vector-ref v 2)) (string-len buf) (vector-ref v 2)))
+          (begin (vector-set! v 1 (substring buf n (string-len buf))) (vector-set! v 2 (- (vector-ref v 2) n))
+                 (if (= (vector-ref v 2) 0) "more" "wait")))
+        (let (j (find-byte buf b-nl 0))
+          (if (< j 0) (if (< 300 (string-len buf)) "bad frame" "wait")
+            (let (line (substring buf 0 j))
+              (let (rest (substring buf (+ j 1) (string-len buf)))
+                (if (= (vector-ref v 4) 0)
+                  (if (string=? line "ok 0") (begin (vector-set! v 1 rest) (vector-set! v 4 1) "more") "sub refused")
+                  (let (w (split-from line b-space 0 (list)))
+                    (if (and (= (length w) 2) (string=? (list-get w 0) "at"))
+                      (if (= (hex64? (list-get w 1)) 0) "bad frame"
+                        (begin (vector-set! v 1 rest) (fs-write-durable (cursor-path name) (list-get w 1)) "more"))
+                      (if (and (= (length w) 5) (string=? (list-get w 0) "ev") (= (all-digits? (list-get w 4) 0) 1)
+                               (<= (string-len (list-get w 4)) 9))   ; more digits could overflow s32 (lux)
+                        (let (n (digits-from (list-get w 4) 0 0))
+                          (if (< MAX-EVENT n)
+                            (begin (vector-set! v 1 rest) (vector-set! v 2 n)
+                                   (refuse name (if (= (hex64? (list-get w 1)) 1) (list-get w 1) "-") "a frame over MAX-EVENT") "more")
+                            (if (< (string-len rest) n) "wait"
+                              (begin (vector-set! v 1 (substring rest n (string-len rest)))
+                                     (fol-admit name v (list-get w 1) (substring rest 0 n))))))
+                        "bad frame"))))))))))))
+  (define fol-drain (lambda (name v) (let (r (fol-frame name v)) (if (string=? r "more") (fol-drain name v) r))))
+  (define peer-follow-data (lambda (name e)
+    (let (v (fol name))
+      (if (not (string=? (car e) (vector-ref v 0))) "other"
+        (begin
+          (vector-set! v 1 (string-append (vector-ref v 1) (bytes->string (car (cdr e)))))
+          (let (r (fol-drain name v)) (if (string=? r "wait") "following" (fol-stop name r))))))))
+  (define peer-follow-closed (lambda (name e)
+    (if (string=? (car e) (vector-ref (fol name) 0)) (fol-stop name "closed") "other")))
+  (define join-commas (lambda (xs acc) (if (null? xs) acc (join-commas (cdr xs) (if (string=? acc "") (car xs) (string-append acc "," (car xs)))))))
+  (define peer-follow (lambda (name remote-addr local-addr wants)
+    (if (= (following? name) 1) "following"
+      (match (peer-dial remote-addr)
+        ((err e) "remote unreachable")
+        ((ok c)
+          (match (peer-dial local-addr)
+            ((err e) (begin (tcp-close c) "local unreachable"))
+            ((ok l)
+              (let (after (peer-state name))
+                (begin
+                  (map-set! FOL name (vector c "" 0 l 0))
+                  (tcp-set-active c "active")
+                  (tcp-send c (string-append "sub " (if (string=? after "") "-" after) " "
+                                             (if (null? wants) "-" (join-commas wants "")) "\n"))
+                  "subscribed")))))))))
+  ; a slow tick: subscribe again if the stream closed, copy pending blobs, retry refusals
+  (define peer-follow-tick (lambda (name remote-addr local-addr wants)
+    (let (f (peer-follow name remote-addr local-addr wants))
+      (begin
+        (match (fs-read-text (blobs-path name))
+          ((ok t) (if (string=? t "") 0
+            (match (peer-dial remote-addr)
+              ((err e) 0)
+              ((ok r) (match (peer-dial local-addr)
+                        ((err e) (tcp-close r))
+                        ((ok l) (begin (settle-blobs name r l (list)) (retry-refused name r l) (tcp-close r) (tcp-close l))))))))
+          ((err e) 0))
+        (with-refused name f)))))
 
   ; Open both connections and pull until caught up or PULLS pages -> a label:
   ; "more" (call again soon), "copied", "idle", or what failed.

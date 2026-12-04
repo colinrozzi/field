@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# tests/test-follow — peers as subscribers (peer.wisp's peer-follow; experiment 0275) on one
+# throwaway daemon, the field at vendor/field: nodes a, b and c in a line, each pair followed both
+# ways by its own peer sessions (a<->b, b<->c), every node with subscribe enabled:
+#   - an event written at a reaches c, and one written at c reaches a
+#   - private/ never crosses
+#   - against a remote that sends bad frames: one whose file doesn't hash to its id, and one over
+#     MAX-EVENT, are refused (in .refused) and the good frame after them is still admitted, and the
+#     cursor follows the `at`
+#   tests/test-follow   (THEATER_REPL: a theater-repl with relative requires, v0.1.50+)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+node() {   # node NAME PORT: a node storing under NAME, with subscribe enabled
+  local s; s=$("$TR" -p "$P" new "node-$1")
+  "$TR" -p "$P" eval "$s" - >/dev/null 2>&1 <<W
+(require paths "vendor/field/paths.wisp")
+(field-dir-set! "$1")
+(require server "vendor/field/server.wisp")
+(event-buffer 64)
+(define on-connection (lambda (cid) (field-connection cid)))
+(define on-data (lambda (e) (field-data "$1" e)))
+(define on-close (lambda (e) (field-closed e)))
+(define on-tick (lambda (n) (field-tick n)))
+(define on-message (lambda (e) (field-sub-message e)))
+(field-serve "$1" "127.0.0.1:$2")
+(field-subscribe-enable "$T/root" "127.0.0.1:$2" "vendor/field")
+W
+  for i in $(seq 1 40); do ss -ltn | grep -q ":$2 " && break; sleep 0.25; done; }
+follow() {   # follow NAME REMOTE-PORT LOCAL-PORT: a peer session copying remote into local
+  local s; s=$("$TR" -p "$P" new "peer-$1")
+  "$TR" -p "$P" eval "$s" - >/dev/null 2>&1 <<W
+(require paths "vendor/field/paths.wisp")
+(field-dir-set! "p-$1")
+(require peer "vendor/field/peer.wisp")
+(fs-mkdir "p-$1") (fs-mkdir "p-$1/peers")
+(event-buffer 64)
+(tcp-set-read-timeout 10000)
+(define on-data (lambda (e) (peer-follow-data "$1" e)))
+(define on-close (lambda (e) (peer-follow-closed "$1" e)))
+(define on-tick (lambda (n) (peer-follow-tick "$1" "127.0.0.1:$2" "127.0.0.1:$3" (list))))
+(peer-follow "$1" "127.0.0.1:$2" "127.0.0.1:$3" (list))
+(set-interval "follow" 2000)
+W
+  echo "$s"; }
+NA=$(free); NB=$(free); NC=$(free); ND=$(free); FK=$(free)
+node a "$NA"; node b "$NB"; node c "$NC"; node d "$ND"
+follow ab "$NA" "$NB" >/dev/null; follow ba "$NB" "$NA" >/dev/null
+follow bc "$NB" "$NC" >/dev/null; follow cb "$NC" "$NB" >/dev/null
+K=$("$TR" -p "$P" new keys)
+python3 -I "$H/tests/follow-cases.py" "$TR" "$P" "$K" "$NA" "$NB" "$NC" "$ND" "$FK" "$T" &
+CASES=$!
+# the bad remote starts inside the cases, then d's peer follows it
+for i in $(seq 1 40); do ss -ltn | grep -q ":$FK " && break; sleep 0.25; done
+follow dk "$FK" "$ND" >/dev/null
+wait $CASES
+[ $? = 0 ] && echo "test-follow: ok" || { echo "test-follow: FAILED"; exit 1; }
