@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""tests/test-guards — each of store.wisp's admission guards is covered by test-admission (lux, 0268):
+"""tests/test-guards — each of store.wisp's admission guards is covered by test-admission (lux, 0268; since 0276
+part 10 the node checks validity only, and the rules guards are gone):
 for every guard, a copy of this checkout with that one guard taken out must FAIL test-admission. A
 guard whose removal still passes is a guard nothing tests. The patches are exact text, so a change to
 store.wisp that moves a guard makes this fail loudly ('the patch no longer applies') rather than pass.
@@ -15,17 +16,16 @@ REPO = os.path.dirname(HERE)
 GUARDS = {
     "the signature check":
         ('(if (= (sig-ok (event-author e) sig id) 0) "error: bad signature"', '(if (= 0 1) "error: bad signature"'),
-    "the rules (may-write)":
-        ("(define may-write (lambda (e)", "(define may-write (lambda (e) 1))\n  (define may-write-kept (lambda (e)"),
-    "protected names":
-        ("(if (= (protected? (event-scope e)) 1)", "(if (= 0 1)"),
-    "grandfather lines, one exact id each":
-        ("(define grandfathered? (lambda (id)", "(define grandfathered? (lambda (id) 1))\n  (define grandfathered-kept? (lambda (id)"),
     "the id as the sha256 of the whole text":
         ("(define field-admit (lambda (store sig text)\n    (let (id (sha-of text))",
          "(define field-admit (lambda (store sig text)\n    (let (id (sha-of (substring text 0 80)))"),
-    "'before' deadlines":
-        ("(< (str->num (event-time e)) (str->num (nth r 3)))", "(= 1 1)"),
+    "the body size limit":
+        ('(if (< MAX-BODY (str->num (car f))) (bad "body too long")', '(if (= 0 1) (bad "body too long")'),
+    "missing parents":
+        ('(if (not (null? missing)) (string-append "error: missing parent " (car missing))',
+         '(if (= 0 1) (string-append "error: missing parent " (car missing))'),
+    "protected names in field/ids (0276 C8)":
+        ("                          (protected? (event-scope e)))", "                          0)"),
 }
 bad = []
 for name, (old, new) in GUARDS.items():
