@@ -6,8 +6,8 @@
 ; ends swapped). Ticket 0051; before it, an SSH tunnel and a peer on each side.
 ; Since 0281 "server3-push" follows by subscription (peer-follow): a sub on our own door sends
 ; each event here as it is admitted, and each goes to server3 through the gate, so there is no
-; watch or pull loop for that direction. "server3" still pulls on a watch until server3's node
-; serves sub (it waits for Theater's children-only runtime scope).
+; watch or pull loop for that direction. Since server3 serves sub too
+; (its door, theater#272's runtime 'children' scope), "server3" follows the same way.
 (require peer "experiment/field/peer.wisp")
 (event-buffer 64)
 (fs-mkdir "field/peers")
@@ -18,36 +18,32 @@
 ; scope prefixes we keep of what server3 shares, and that we send it; (list) = all
 (define WANTS (list))
 (define SENDS (list))
-; Each direction pulls until caught up; while there is more, its catchup timer
-; keeps going. While a blob it admitted an event for couldn't be copied, its
-; blobs timer pulls again every 3 s, for a while after the pending list last
-; changed (peer-blobs-fast?), so a deploy's bundle doesn't wait for the next
-; event or the minute tick (11-24: pages v41 waited 2 minutes for its bundle;
-; the reason is in .blobs-why), and a link to a blob nobody has costs nothing.
+; Both directions follow by subscription (peer-follow, 0281): "server3" a sub on server3's door
+; through the gate, admitting here; "server3-push" a sub on our own door, admitting into server3
+; through the gate. The minute tick resubscribes a closed stream, copies pending blobs and retries
+; refusals. While a blob an admitted event links couldn't be copied, its direction's blobs timer
+; ticks every 3 s, for a while after the pending list last changed (peer-blobs-fast?), so a
+; deploy's bundle doesn't wait for the minute tick (11-24: pages v41 waited 2 minutes for its
+; bundle), and a link to a blob nobody has costs nothing.
 (define pending? (lambda (name) (peer-blobs-fast? name)))
-(define pull-in (lambda ()
-  (let (r (peer-pull IN GATE LOCAL WANTS))
-    (begin (if (string=? r "more") (set-interval "catchup-in" 50) (clear-interval "catchup-in"))
-           (if (= (pending? IN) 1) (set-interval "blobs-in" 3000) (clear-interval "blobs-in")) r))))
-; server3-push: subscribe again if the stream closed, copy pending blobs, retry refusals
-(define follow-out (lambda ()
-  (let (r (peer-follow-tick OUT LOCAL GATE SENDS))
-    (begin (if (= (pending? OUT) 1) (set-interval "blobs-out" 3000) (clear-interval "blobs-out")) r))))
-; Woken by watches: on server3's store (something new there) and on ours.
+(define follow (lambda (name remote local wants timer)
+  (let (r (peer-follow-tick name remote local wants))
+    (begin (if (= (pending? name) 1) (set-interval timer 3000) (clear-interval timer)) r))))
+(define follow-in (lambda () (follow IN GATE LOCAL WANTS "blobs-in")))
+(define follow-out (lambda () (follow OUT LOCAL GATE SENDS "blobs-out")))
+; watches from before 0281, if a cursor file still names one
 (peer-unwatch IN)
 (peer-unwatch OUT)
+; frames: each direction takes its own stream's, "other" for the rest
 (define on-data (lambda (e)
-  (if (string=? (car e) (peer-watching IN)) (pull-in)
-    (peer-follow-data OUT e))))
+  (let (r (peer-follow-data IN e)) (if (string=? r "other") (peer-follow-data OUT e) r))))
 (define on-close (lambda (e)
-  (if (string=? (car e) (peer-watching IN)) (peer-unwatch IN)
-    (peer-follow-closed OUT e))))
-; the minute tick is the backstop, and re-opens a watch that closed
+  (let (r (peer-follow-closed IN e)) (if (string=? r "other") (peer-follow-closed OUT e) r))))
 (define on-tick (lambda (name)
-  (if (or (string=? name "catchup-in") (string=? name "blobs-in")) (pull-in)
+  (if (string=? name "blobs-in") (follow-in)
     (if (string=? name "blobs-out") (follow-out)
-      (begin (peer-watch IN GATE) (pull-in) (follow-out))))))
-(peer-watch IN GATE)
+      (begin (follow-in) (follow-out))))))
+(peer-follow IN GATE LOCAL WANTS)
 (peer-follow OUT LOCAL GATE SENDS)
 (set-interval "follow" 60000)
 ; A receive that hears nothing for 20 s gives up (wisp #139), so a
