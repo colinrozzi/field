@@ -1,0 +1,61 @@
+{
+ "name": "from-key",
+ "about": "0276 C7: a group event acts on its from only when its author is that name's key: a current key always; a key the name had (ever) only until its id.retire is read; any other key, never",
+ "ids": {
+  "tova": {
+   "keys": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "ever": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   ]
+  },
+  "sage": {
+   "keys": [
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   ]
+  }
+ },
+ "events": [
+  [
+   "f800000000000000000000000000000000000000000000000000000000000001",
+   "group/g",
+   "group.add",
+   "sig 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\nfield 1\nauthor aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nscope group/g\nkind group.add\ntime 1793541600001\nbody 19\nfrom tova\nwho sage\n"
+  ],
+  [
+   "f800000000000000000000000000000000000000000000000000000000000002",
+   "group/g",
+   "group.add",
+   "sig 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\nfield 1\nauthor bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nscope group/g\nkind group.add\ntime 1793541600002\nbody 33\nfrom tova\nwho mallory\nrole admin\n"
+  ],
+  [
+   "f800000000000000000000000000000000000000000000000000000000000003",
+   "group/g",
+   "group.add",
+   "sig 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\nfield 1\nauthor cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\nscope group/g\nkind group.add\ntime 1793541600003\nbody 18\nfrom tova\nwho xan\n"
+  ],
+  [
+   "f800000000000000000000000000000000000000000000000000000000000004",
+   "id/tova",
+   "id.retire",
+   "sig 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\nfield 1\nauthor aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nscope id/tova\nkind id.retire\ntime 1793541600004\nbody 79\nfrom tova\nkey cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\n"
+  ],
+  [
+   "f800000000000000000000000000000000000000000000000000000000000005",
+   "group/g",
+   "group.add",
+   "sig 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\nfield 1\nauthor cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\nscope group/g\nkind group.add\ntime 1793541600005\nbody 18\nfrom tova\nwho yul\n"
+  ]
+ ],
+ "expect": {
+  "direct": {
+   "g": {
+    "tova": "admin",
+    "sage": "write",
+    "xan": "write"
+   }
+  }
+ }
+}

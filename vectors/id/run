@@ -25,7 +25,8 @@ def check(d, case):
     d.eval(f'(id-start {D})')
     for id_, scope, kind, text in case["events"]:
         author = re.search(r"^author (\S+)$", text, re.M).group(1)
-        d.eval(f'(id-apply {D} {wstr(scope)} {wstr(kind)} {wstr(canon(text))} {wstr(author)} {regs})')
+        # a case's "protected": 1 when its name has its own id/<name> line (0276 C8); default 0
+        d.eval(f'(id-apply {D} {wstr(scope)} {wstr(kind)} {wstr(canon(text))} {wstr(author)} {regs} {case.get("protected", 0)})')
     fails, exp = [], case["expect"]
     for n, want in exp.get("keys", {}).items():
         got = [x.split(" ", 1) for x in lst(d.eval(f'(join-l (map (lambda (kl) (string-append (car kl) " " (list-get kl 1))) (id-keys {D} {wstr(n)})))'))]

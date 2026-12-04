@@ -7,7 +7,7 @@ against the group vectors (README.md here).
 Uses field/vectors/chat/run's private daemon (its own port and filesystem
 root; nothing touches the real node) and feeds each event to mail-add.
 """
-import importlib.machinery, importlib.util, json, sys
+import importlib.machinery, importlib.util, json, re, sys
 
 sys.dont_write_bytecode = True
 from pathlib import Path
@@ -26,9 +26,32 @@ def pairs(d, form):
     return dict(x.split(" ", 1) for x in out)
 
 
+def register(d, case):
+    """The case's identities in the daemon's field/ids (0276 C7: a group event counts only when its
+    author is its from's key). A case's "ids" names them, {name: {"keys": [...], "ever": [...]}};
+    without one, every from name has the events' author key, as the older cases assume."""
+    ids = case.get("ids")
+    if ids is None:
+        ids = {}
+        for _, _, _, text in case["events"]:
+            a = re.search(r"^author (\S+)$", text, re.M)
+            f = re.search(r"^from (\S+)$", text, re.M)
+            if a and f:
+                e = ids.setdefault(f.group(1), {"keys": [], "ever": []})
+                for k in ("keys", "ever"):
+                    if a.group(1) not in e[k]:
+                        e[k].append(a.group(1))
+    d.eval('(begin (fs-mkdir "field") (fs-mkdir "field/ids"))')
+    for name, e in ids.items():
+        keys = "".join(k + " v\n" for k in e["keys"])
+        ever = "".join(k + "\n" for k in e.get("ever", e["keys"]))
+        d.eval(f'(begin (fs-mkdir "field/ids/{name}") (fs-write "field/ids/{name}/keys" {wstr(keys)}) (fs-write "field/ids/{name}/ever" {wstr(ever)}))')
+
+
 def check(d, case):
     dirn = "gv-" + case["name"]
     D, G = wstr(dirn), wstr(dirn + "/group")
+    register(d, case)
     d.eval(f'(mail-start {D})')
     addressed = {}
     for id_, scope, kind, text in case["events"]:

@@ -4,7 +4,7 @@
 ; scope id/<name>, in the node's seen chain order, once, with the keys the
 ; node's rules list for id/ (the registrars):
 ;
-;   (id-apply dir scope kind text author regs)  text: the canonical text
+;   (id-apply dir scope kind text author regs prot)  text: the canonical text; prot: 1 for a protected name
 ;
 ; and ask: id-keys, id-retired, id-may-write (may this author write in id/N
 ; at all: section 1, "refused"), id-key-ok (does the `id` rule admit an event
@@ -94,13 +94,16 @@
   ; ── applying one event (section 1, 2) ────────────────────────────────
   (define write-keys (lambda (dir n kls)
     (fs-write (npath dir n "keys") (fold (lambda (acc kl) (string-append acc (car kl) " " (list-get kl 1) "\n")) "" kls))))
-  (define id-apply (lambda (dir scope kind text author regs)
+  ; prot: 1 when the name is protected (store.wisp protected?: its own id/<name> rules line, 0195).
+  ; Then only its registrar keys (regs) add or retire its keys, never its own: the node used to
+  ; refuse those events; now it may store them, and field/ids ignores them (0276 C8, lux).
+  (define id-apply (lambda (dir scope kind text author regs prot)
     (let (n (rest-of scope 3))
       (if (or (= (has-prefix scope "id/") 0) (= (name? n) 0)) ""
         (let (ls (head-of (body-of text)))
           (let (k (hdr ls "key"))
             (let (cur (current dir n))
-              (let (by (or (in? author regs) (in? author cur)))
+              (let (by (if (= prot 1) (in? author regs) (or (in? author regs) (in? author cur))))
                 (if (or (= (key? k) 0) (not by)) ""
                   (begin
                     (fs-mkdir (string-append dir "/" n))

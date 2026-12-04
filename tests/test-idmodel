@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# tests/test-idmodel — idmodel.wisp's id-apply on its own (0276 C8, lux): for a protected name
+# (prot 1) only its registrar keys add or retire keys, never its own; field/ids doesn't change
+# otherwise (the event may be stored; until 0276's node change admit still refuses it, so this
+# calls id-apply directly). An unprotected name's own key still adds keys.
+#   tests/test-idmodel   (THEATER_REPL: v0.1.50+)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+s=$("$TR" -p "$P" new ids)
+ev() { "$TR" -p "$P" eval "$s" "$1" 2>&1 | tr -d '"'; }
+ev '(require idmodel "vendor/field/idmodel.wisp")' >/dev/null
+OWN=$(printf 'a%.0s' $(seq 64)); NEW=$(printf 'b%.0s' $(seq 64)); REG=$(printf 'c%.0s' $(seq 64)); NEW2=$(printf 'd%.0s' $(seq 64))
+ev '(begin (fs-mkdir "ids") (fs-mkdir "ids/colin") (fs-mkdir "ids/sam"))' >/dev/null
+for n in colin sam; do ev "(begin (fs-write \"ids/$n/keys\" \"$OWN phone\n\") (fs-write \"ids/$n/ever\" \"$OWN\n\"))" >/dev/null; done
+text() { printf 'field 1\\nauthor %s\\nscope id/%s\\nkind id.key\\ntime 1\\nbody %s\\nfrom %s\\nkey %s\\nlabel x\\n' "$1" "$2" "$((5 + ${#2} + 5 + 64 + 9))" "$2" "$3"; }
+apply() { ev "(id-apply \"ids\" \"id/$1\" \"id.key\" \"$(text "$2" "$1" "$3")\" \"$2\" (list \"$REG\") $4)"; }
+fails=0; check() { if [ "$2" = 1 ]; then echo "ok   $1"; else echo "FAIL $1  ($3)"; fails=$((fails + 1)); fi; }
+r=$(apply colin "$OWN" "$NEW" 1)
+check "a protected name's own key adds no key" "$([ -z "$r" ] && ! grep -q "$NEW" "$T/root/ids/colin/keys" && echo 1)" "$r"
+r=$(apply colin "$REG" "$NEW2" 1)
+check "its registrar's key adds one" "$(grep -q "$NEW2" "$T/root/ids/colin/keys" && echo 1)" "$r"
+r=$(apply sam "$OWN" "$NEW" 0)
+check "an unprotected name's own key still adds one" "$(grep -q "$NEW" "$T/root/ids/sam/keys" && echo 1)" "$r"
+[ $fails = 0 ] && echo "test-idmodel: ok" || { echo "test-idmodel: FAILED"; exit 1; }

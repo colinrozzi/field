@@ -15,9 +15,11 @@
 ;   <dir>/<g>/open    "yes" or "no"
 ;   <dir>/<g>/ever    exists once the group has had a member
 (module groupmodel
-  (provide group-add group-direct group-members group-open? group-start)
+  (provide group-add group-retire group-direct group-members group-open? group-start)
   (require list "std/list.wisp")
   (require chatmodel "./chatmodel.wisp")
+  (require paths "./paths.wisp")       ; fpath: the node's field/ids, whose keys say who a name is
+  (require idmodel "./idmodel.wisp")   ; id-keys: a name's current keys
 
   (define b-nl (string-ref "\n" 0))
   (define b-space (string-ref " " 0))
@@ -34,6 +36,30 @@
   (define lines (lambda (s) (nonempty (split-on s b-nl 0 (list)))))
   (define words (lambda (s) (nonempty (split-on s b-space 0 (list)))))
   (define in? (lambda (x xs) (= (member x xs string=?) 1)))
+
+  ; ── whose 'from' counts (0276 C7, lux) ──────────────────────────────
+  ; A group event acts on its 'from' only when its author is that name's: a current key always
+  ; counts; a key the name has had (ids/<name>/ever) counts only for events read before that key's
+  ; id.retire, in the store's order, never by the event's claimed time, so a retired (lost) key
+  ; can't change groups once the node no longer checks 'from'. mailmodel feeds group-retire every
+  ; id.retire as it reads it; <dir>/.retired keeps "<name> <key>" lines.
+  (define ids-dir (lambda () (fpath "ids")))
+  (define author-of (lambda (text)
+    (fold (lambda (acc l) (if (and (string=? acc "") (= (has-prefix l "author ") 1)) (rest-of l 7) acc))
+          "" (split-on text b-nl 0 (list)))))
+  (define retired-path (lambda (dir) (string-append dir "/.retired")))
+  (define from-ok? (lambda (dir from author)
+    (if (in? author (map car (id-keys (ids-dir) from))) 1
+      (if (and (in? author (lines (read-or (string-append (ids-dir) "/" from "/ever") "")))
+               (not (in? (string-append from " " author) (lines (read-or (retired-path dir) "")))))
+        1 0))))
+  ; (group-retire dir scope text): an id.retire read, in order; only the name in its scope
+  (define group-retire (lambda (dir scope text)
+    (let (n (rest-of scope 3))
+      (let (h (list-get (chat-headers (list-get (chat-canon text) 2)) 0))
+        (let (k (chat-hdr h "key"))
+          (if (or (= (has-prefix scope "id/") 0) (not (string=? (chat-hdr h "from") n)) (not (= (string-len k) 64))) ""
+            (begin (fs-mkdir dir) (fs-append (retired-path dir) (string-append n " " k "\n")) k)))))))
 
   (define rank (lambda (r) (if (string=? r "admin") 3 (if (string=? r "write") 2 (if (string=? r "read") 1 0)))))
   (define lower (lambda (a b) (if (< (rank a) (rank b)) a b)))
@@ -84,7 +110,8 @@
                         (not (or (string=? kind "group.add") (string=? kind "group.remove") (string=? kind "group.open")))
                         (and (not (string=? kind "group.open")) (= (who-ok who) 0))
                         (and (string=? kind "group.add") (= (rank role) 0))
-                        (and (string=? kind "group.open") (not (or (string=? op "yes") (string=? op "no")))))
+                        (and (string=? kind "group.open") (not (or (string=? op "yes") (string=? op "no"))))
+                        (= (from-ok? dir from (author-of text)) 0))
                   ""
                   (begin
                     (fs-mkdir (string-append dir "/" g))
