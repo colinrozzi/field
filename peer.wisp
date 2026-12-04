@@ -407,9 +407,16 @@
   (define FOL (hash-map))
   (define fol (lambda (name) (match (map-get FOL name) ((some v) v) ((none) (vector "" "" 0 "" 2)))))
   (define following? (lambda (name) (if (= (vector-ref (fol name) 4) 2) 0 1)))
+  ; a remote that refused sub (a node without one: field-serve, or older): name -> when, in seconds.
+  ; For SUB-RETRY-S after that, peer-follow pulls instead (peer-pull, as before 0275), then tries sub
+  ; again, so a peer can move to subscriptions before the node it follows does (0281: the desktop
+  ; on v0.1.8 while server3 was still field-serve stalled server3 -> desktop for minutes)
+  (define SUB-RETRY-S 300)
+  (define NOSUB (hash-map))
   (define fol-stop (lambda (name why)
     (let (v (fol name))
       (begin
+        (if (string=? why "sub refused") (map-set! NOSUB name (now-s)) 0)
         (if (string=? (vector-ref v 0) "") 0 (tcp-close (vector-ref v 0)))
         (if (string=? (vector-ref v 3) "") 0 (tcp-close (vector-ref v 3)))
         (map-delete! FOL name)
@@ -476,8 +483,13 @@
   (define peer-follow-closed (lambda (name e)
     (if (string=? (car e) (vector-ref (fol name) 0)) (fol-stop name "closed") "other")))
   (define join-commas (lambda (xs acc) (if (null? xs) acc (join-commas (cdr xs) (if (string=? acc "") (car xs) (string-append acc "," (car xs)))))))
+  (define pulling? (lambda (name)
+    (match (map-get NOSUB name)
+      ((some t) (if (< (- (now-s) t) SUB-RETRY-S) 1 (begin (map-delete! NOSUB name) 0)))
+      ((none) 0))))
   (define peer-follow (lambda (name remote-addr local-addr wants)
     (if (= (following? name) 1) "following"
+    (if (= (pulling? name) 1) (peer-pull name remote-addr local-addr wants)
       (match (peer-dial remote-addr)
         ((err e) "remote unreachable")
         ((ok c)
@@ -490,7 +502,7 @@
                   (tcp-set-active c "active")
                   (tcp-send c (string-append "sub " (if (string=? after "") "-" after) " "
                                              (if (null? wants) "-" (join-commas wants "")) "\n"))
-                  "subscribed")))))))))
+                  "subscribed"))))))))))
   ; a slow tick: subscribe again if the stream closed, copy pending blobs, retry refusals
   (define peer-follow-tick (lambda (name remote-addr local-addr wants)
     (let (f (peer-follow name remote-addr local-addr wants))
