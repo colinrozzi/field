@@ -410,6 +410,7 @@
       "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" addr "\"]\nmax_connections = " (num->str DOOR-CONNS) "\n"
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
+      "[[handler]]\ntype = \"lifecycle\"\n"
       "[[handler]]\ntype = \"filesystem\"\npath = \"" root "/" (field-dir) "-door\"\n")))
   (define field-door-manifest (lambda (root token addr) (door-manifest root token addr)))
   (define field-node-serve (lambda (store addr root fdir)

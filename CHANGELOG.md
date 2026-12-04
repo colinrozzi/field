@@ -10,6 +10,14 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.6 — 2026-12-03
+
+From release-0.1: v0.1.5 plus links (0281, lux). The door and each forwarder link to the node
+(lifecycle `link`), so they end when it does: Theater doesn't stop a parent's children, and a door
+left from before a node restart would hold the address its successor's door needs, leaving the node
+unreachable. Their manifests gain the lifecycle handler. tests/test-restart: the node stopped, its
+door and forwarder are gone and the address free; a new node there answers head.
+
 ## v0.1.5 — 2026-12-03
 
 From release-0.1: v0.1.4 plus the desktop's start files (0281). The desktop's node serves through

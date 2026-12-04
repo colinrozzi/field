@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# tests/test-restart — a node restarted on the same address serves again (0281, lux): its door and
+# forwarders link to it, so they end when it does (Theater doesn't stop a parent's children; a door
+# left over would hold the address its successor's door needs, and the node would be unreachable).
+#   - the door answers head, and a sub has a forwarder
+#   - the node's session is stopped: its door and forwarder are gone, the address is free
+#   - a new node on the same address: its door answers head
+#   tests/test-restart   (THEATER_REPL: v0.1.53+)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free); N=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+fails=0; check() { if [ "$2" = 1 ]; then echo "ok   $1"; else echo "FAIL $1  (${3:-})"; fails=$((fails + 1)); fi; }
+start() { local s; s=$("$TR" -p "$P" new "$1"); FIELD_SERVE=door "$H/tests/node-start" t "$N" "$T/root" | "$TR" -p "$P" eval "$s" - >/dev/null 2>&1; echo "$s"; }
+head_ok() { python3 -c "
+import socket,sys
+try:
+  c=socket.create_connection(('127.0.0.1',$N),timeout=5); c.sendall(b'head\n'); sys.exit(0 if c.recv(8).startswith(b'ok') else 1)
+except Exception: sys.exit(1)"; }
+wait_head() { for i in $(seq 1 40); do head_ok && return 0; sleep 0.25; done; return 1; }
+count() { "$TR" -p "$P" list | grep -c " $1 "; }
+s1=$(start node1)
+check "the door answers head" "$(wait_head && echo 1)"
+python3 -c "import socket,time; s=socket.create_connection(('127.0.0.1',$N)); s.sendall(b'sub - -\n'); time.sleep(40)" & SUB=$!
+sleep 3
+check "a sub has a forwarder" "$([ "$(count field-forwarder)" -ge 1 ] && echo 1)" "$(count field-forwarder)"
+"$TR" -p "$P" stop "$s1" >/dev/null 2>&1
+sleep 3
+check "with the node stopped, its door is gone" "$([ "$(count field-door)" = 0 ] && echo 1)" "$(count field-door) doors"
+check "and its forwarder" "$([ "$(count field-forwarder)" = 0 ] && echo 1)" "$(count field-forwarder) forwarders"
+check "and the address is free" "$(ss -ltn | grep -q ":$N " || echo 1)"
+kill $SUB 2>/dev/null
+s2=$(start node2)
+check "a new node on the same address: its door answers head" "$(wait_head && echo 1)"
+[ $fails = 0 ] && echo "test-restart: ok" || { echo "test-restart: FAILED"; exit 1; }
