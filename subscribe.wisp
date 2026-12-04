@@ -126,6 +126,7 @@
       "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" (vector-ref EN 2) "\"]\n"
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
+      "[[handler]]\ntype = \"lifecycle\"\n"
       "[[handler]]\ntype = \"filesystem\"\npath = \"" (vector-ref EN 5) "\"\n")))
   (define field-sub-manifest (lambda (token) (manifest token)))
   (define new-token (lambda ()
