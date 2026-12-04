@@ -12,6 +12,16 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
 ## Unreleased
 
+**Door and forwarders: parent-child messages only** (0281). Under a per-service manifest a
+service's message-server takes messages only from its spawner (and its children if `senders`
+says `children`), and the door and the forwarders are siblings. So a forwarder reports its start
+to the node, the node tells the door `ready`, the door hands the connection on and tells the node
+`handed`, and the node sends the forwarder its `sub`; the door never messages a forwarder. A node
+serving under a manifest needs message-server `senders = ["children"]`, and the runtime capability
+to spawn (a `[permission_policy.runtime]` grant; Theater's children-only scope, coming, is the
+narrow one). tests/test-boot runs the node under server3's node.toml grants. **v0.1.3 doesn't work
+under per-service manifests; use v0.1.4.**
+
 **Needs** wisp **v0.1.53** or later (`WISP`): Wisp actors answer requests (on-request, 0277), and
 a request can't stop one (theater#269).
 
