@@ -29,6 +29,16 @@ a request can't stop one (theater#269).
   and on-tick (field-tick) and drops on-connection, on-data and on-close. `field-serve` (the node
   on TCP itself) is unchanged, without sub; CI runs every suite both ways (`FIELD_SERVE`).
 
+**Readers check keys themselves** (0276 C7–C9, before the node stops checking rules)
+- **groupmodel** (C7): a group event counts only when its author is a key of its `from`: a
+  current key always, a past key only until its id.retire is read, in the store's order
+  (mailmodel feeds it each id.retire). SPEC-group 2: "from must be the author's name"; vector
+  08-from-key; the group vectors register each case's keys.
+- **idmodel** (C8): `id-apply` takes `prot`; a protected name's keys change only by its registrar
+  keys, never its own (the store passes `protected?`). tests/test-idmodel; the id vectors pass it.
+- **field/rules** (C9) stays as the key list lib/pr and idmodel read, data rather than policy
+  once the node stops enforcing it (SPEC-node 5).
+
 ## v0.1.2 — 2026-12-03
 
 **Needs** wisp **v0.1.52** or later (`WISP`, unchanged).

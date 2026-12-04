@@ -125,7 +125,8 @@
           (fs-write (string-append dir "/n") (num->str n))
           (fs-write (ppath dir id) (num->str n))
           (let (added (if (= (has-prefix scope "chat/") 1) (chat-add (chat-dir dir) id scope kind text)
-                        (if (= (has-prefix scope "group/") 1) (group-add (gdir dir) id scope kind text) "")))
+                        (if (= (has-prefix scope "group/") 1) (group-add (gdir dir) id scope kind text)
+                          (if (and (= (has-prefix scope "id/") 1) (string=? kind "id.retire")) (group-retire (gdir dir) scope text) ""))))
             (begin
               (map (lambda (name) (advance dir name id)) (set-of (string-append dir "/pend/" id)))
               (let (body (list-get (chat-canon text) 2))

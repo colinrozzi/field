@@ -222,6 +222,13 @@ writers.
 
 Rules are local: two nodes with different rules can disagree about an event.
 
+**The rules file is also a key list** (0276 C9, 2026-12-03). Readers take
+names' keys from its lines, not only the node: lib/pr's approver keys, and
+idmodel's registrars (a protected name's keys change only by its own
+`id/<name>` line's keys, applied in field/ids, SPEC-id). When the node stops
+enforcing the rules (0276), `field/rules` stays: data for those readers, not
+admission policy. On server3 it is root's and changes only by field-trust.
+
 ## 6. The seen chain
 
 A node records what it admits as events. Each admission (step 7) appends one

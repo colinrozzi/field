@@ -45,7 +45,13 @@ Even when allowed, an event is ignored if it would leave the group with no
 admin. A group's very first event still makes its writer admin, even if the
 rest of that event is ignored this way.
 
-`from` is a body header, not checked against a key until identities (step 3).
+**`from` must be the author's name** (0276 C7, 2026-12-03). A group event
+counts only when its author is a key of its `from` (field/ids, SPEC-id): a
+current key always; a key the name has had (`ever`) only for events read
+before that key's `id.retire`, in the store's order, never by the event's
+claimed time. Any other event is ignored by the reader. The node's rules are
+to stop checking `from` (0276), so the reader checks it itself. Vector
+08-from-key.
 
 **Known limit.** Whether an event is allowed depends on the group as it
 stands when the event arrives, and arrival order differs between machines.
