@@ -19,8 +19,10 @@
 (define MAX-BLOB 2097152)
 ; 0 the node's actor, 1 the listen address, 2 watching (0/1 subscribed)
 (define D (vector "" "" 0))
-; connection -> its unanswered bytes; -1 marks one handed to a forwarder
+; connection -> its unanswered bytes; HANDED: connections given to a forwarder (their bytes are
+; dropped; a sentinel in BUF would mix a number into string comparisons)
 (define BUF (hash-map))
+(define HANDED (hash-map))
 ; forwarders not yet started: actor -> (list cid token after prefixes)
 (define PEND (hash-map))
 (define WATCH (hash-map))
@@ -52,7 +54,7 @@
     ((ok b) (let (r (bytes->string b)) (if (string=? r "") (reply "err" "the node gave no answer") r)))
     ((err e) (reply "err" "the node is unreachable")))))
 
-(define close-conn (lambda (cid) (begin (map-delete! BUF cid) (map-delete! WATCH cid) (tcp-close cid) "closed")))
+(define close-conn (lambda (cid) (begin (map-delete! BUF cid) (map-delete! HANDED cid) (map-delete! WATCH cid) (tcp-close cid) "closed")))
 
 ; sub on cid: ask the node for a forwarder; the connection waits for its start report
 (define sub (lambda (cid w)
@@ -63,11 +65,11 @@
           (let (aw (split-from (substring r (+ j 1) (string-len r)) b-space 0 (list)))
             (if (< (length aw) 2) (begin (tcp-send cid (reply "err" "no forwarder")) "refused")
               (begin
-                (map-set! BUF cid -1)
+                (map-set! HANDED cid 1)
                 (map-set! PEND (list-get aw 0) (list cid (list-get aw 1) (list-get w 1) (list-get w 2)))
                 "pending")))))))))
 
-; handle every whole request in buf -> what is left, or -1 once the connection is a forwarder's
+; handle every whole request in buf -> what is left ("" once the connection is closed or handed on)
 (define drain (lambda (cid buf)
   (let (j (string-index buf b-nl 0))
     (if (< j 0) buf
@@ -79,12 +81,12 @@
                 (let (n (if (< (length w) 3) -1 (str->num (list-get w 2))))
                   (if (< n 0) (begin (tcp-send cid (reply "err" (string-append verb " wants <name> <len>"))) (drain cid rest))
                     (if (< (if (string=? verb "admit") MAX-REQUEST MAX-BLOB) n)
-                      (begin (tcp-send cid (reply "err" "request too large")) (close-conn cid) -1)
+                      (begin (tcp-send cid (reply "err" "request too large")) (close-conn cid) "")
                       (if (< (string-len rest) n) buf
                         (begin
                           (tcp-send cid (ask (string-append (substring buf 0 j) "\n" (substring rest 0 n))))
                           (drain cid (substring rest n (string-len rest))))))))
-                (if (string=? verb "sub") (begin (sub cid w) -1)
+                (if (string=? verb "sub") (begin (sub cid w) "")
                   (if (string=? verb "watch")
                     (begin
                       (if (= (vector-ref D 2) 0)
@@ -94,17 +96,18 @@
                       (drain cid rest))
                     (begin (tcp-send cid (ask (string-append (substring buf 0 j) "\n"))) (drain cid rest)))))))))))))
 
+(define handed? (lambda (cid) (match (map-get HANDED cid) ((some x) 1) ((none) 0))))
 (define limit-for (lambda (buf) (if (= (has-prefix buf "put-blob ") 1) (+ MAX-BLOB 200) MAX-REQUEST)))
 
-(define on-connection (lambda (cid) (begin (tcp-set-active cid "active") (map-set! BUF cid "") "connected")))
+(define on-connection (lambda (cid) (begin (tcp-activate cid) (tcp-set-active cid "active") (map-set! BUF cid "") "connected")))
 (define on-data (lambda (e)
   (let (cid (car e))
     (match (map-get BUF cid)
       ((none) "dropped")
       ((some old)
-        (if (= old -1) "dropped: a forwarder's"
+        (if (= (handed? cid) 1) "dropped: a forwarder's"
           (let (left (drain cid (string-append old (bytes->string (car (cdr e))))))
-            (if (= left -1) "handed on"
+            (if (= (handed? cid) 1) "handed on"
               (if (< (limit-for left) (string-len left))
                 (begin (tcp-send cid (reply "err" "request too large")) (close-conn cid) "too large")
                 (begin (map-set! BUF cid left) "data"))))))))))
@@ -131,7 +134,7 @@
                       ((err x) (close-conn (list-get p 0)))
                       ((ok x)
                         (begin
-                          (map-delete! BUF (list-get p 0))
+                          (map-delete! BUF (list-get p 0)) (map-delete! HANDED (list-get p 0))
                           (msg-send (list-get w 2) (string-append "sub " (vector-ref D 0) " " (list-get p 1) " "
                                                                   (list-get p 2) " " (list-get p 3)))
                           "handed")))))))
