@@ -33,7 +33,10 @@ left=$(ls "$T/root/field/sub/" | wc -l)
 if [ "$left" = 0 ]; then echo "ok   no forwarder manifests are left behind"; else echo "FAIL no forwarder manifests are left behind  ($left)"; rc=1; fi
 "$TR" -p "$P" eval "$K" '(msg-register)' >/dev/null
 "$TR" -p "$P" eval "$s" "(field-sub-manifest \"0123456789abcdef0123456789abcdef\")" > "$T/m.toml"
-sed -e "s|^path = .*|path = \"$T/root/dialer\"|" -e "s|report [0-9a-f-]* [0-9a-f]*|report $("$TR" -p "$P" eval "$K" '(self)' | tr -d '"')|" "$T/m.toml" > "$T/root/dialer.toml"
+# (the dialer writes its result to out, which the forwarder's own file policy, read only, forbids:
+# the test's copy lets it write that one file; the tcp grant under test is the forwarder's as is)
+sed -e "s|^path = .*|path = \"$T/root/dialer\"|" -e "s|report [0-9a-f-]* [0-9a-f]*|report $("$TR" -p "$P" eval "$K" '(self)' | tr -d '"')|" \
+    -e 's|write = false, allowed_paths = \["/forwarder.wisp"\], write_paths = \[\]|write = true, allowed_paths = ["/forwarder.wisp", "/out"], write_paths = ["/out"]|' "$T/m.toml" > "$T/root/dialer.toml"
 "$TR" -p "$P" eval "$K" "(spawn-actor \"$T/root/dialer.toml\")" >/dev/null; sleep 2; kill $OTHER 2>/dev/null
 got=$(cat "$T/root/dialer/out" 2>/dev/null)
 if [ "$got" = "refused refused" ]; then echo "ok   a forwarder may dial nothing"
