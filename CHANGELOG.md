@@ -10,6 +10,15 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.5 — 2026-12-03
+
+From release-0.1: v0.1.4 plus the desktop's start files (0281). The desktop's node serves through
+its door (desktop/serve-field.wisp: field-node-serve; this daemon's services have full grants),
+and server3-push follows by subscription on our own door (desktop/serve-peer.wisp: peer-follow),
+admitting through the gate. server3's start files are unchanged: its node keeps field-serve, and
+"server3" still pulls on a watch, until Theater's children-only runtime scope lets server3's node
+spawn. Every peer cursor carries over (the same seen ids).
+
 ## v0.1.4 — 2026-12-03
 
 v0.1.3 plus one fix, from release-0.1 (it has none of main's later changes: the node still
