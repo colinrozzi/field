@@ -10,6 +10,17 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.7 — 2026-12-04
+
+From release-0.1: v0.1.6 plus server3's start file and the desktop's peer (0281, server3 half).
+server3's node serves through its door (server3/serve-field.wisp: field-node-serve), and the desktop
+follows server3 by subscription too, so both directions are subscriptions through the gate. A node
+under a per-service manifest needs message-server `senders = ["children"]` and the runtime
+'children' scope (`[permission_policy.runtime] config = { inspect = false, mutate = false,
+children = true }`, theater#272, wisp v0.1.55); tests/test-boot runs under exactly that, and
+checks the node kills a forwarder whose subscriber left. CI runs on v0.1.55 (WISP stays v0.1.53:
+the field's code needs nothing newer; the children scope is the daemon's).
+
 ## v0.1.6 — 2026-12-03
 
 From release-0.1: v0.1.5 plus links (0281, lux). The door and each forwarder link to the node
