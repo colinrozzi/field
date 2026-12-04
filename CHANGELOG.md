@@ -10,6 +10,25 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## Unreleased
+
+**Needs** wisp **v0.1.53** or later (`WISP`): Wisp actors answer requests (on-request, 0277), and
+a request can't stop one (theater#269).
+
+**The node as one interface, with a front door** (0275 stage 2, doc/field-subscribe; colin 12-03)
+- `field-request`, from a start file's on-request, answers any actor's msg-request in the line
+  protocol: admit, get, head, after (pull with prefixes, at most 50 events, under 1 MB), blob,
+  has-blob, put-blob, subscribe, unsubscribe, forwarder, and the older reads. private/ and the
+  size limits are checked here, whoever calls; the node never makes a request of its own. Any
+  actor in the daemon can call it: the interface is not a boundary (lux).
+- `field-node-serve STORE ADDR ROOT FIELD-DIR` starts it and spawns the **door** (door.wisp): an
+  actor listening on ADDR (loopback) that frames TCP requests and passes them on, with no runtime,
+  no store filesystem, no connect, at most 128 connections and requests capped as the node's.
+  `sub` and `watch` are the door's; a forwarder now reads the node by request.
+- A start file moving to it defines on-request (field-request), on-message (field-node-message)
+  and on-tick (field-tick) and drops on-connection, on-data and on-close. `field-serve` (the node
+  on TCP itself) is unchanged, without sub; CI runs every suite both ways (`FIELD_SERVE`).
+
 ## v0.1.2 — 2026-12-03
 
 **Needs** wisp **v0.1.52** or later (`WISP`, unchanged).

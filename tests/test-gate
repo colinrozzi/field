@@ -37,14 +37,8 @@ start() {   # start PORT NAME DIR FORMS: a session whose store directory is DIR,
 ev() { "$TR" -p "$1" eval "$2" "$3" 2>&1; }
 waitport() { for i in $(seq 1 40); do ss -ltn | grep -q ":$1 " && return; sleep 0.25; done; }
 NN=$(free); NM=$(free); G=$(free); G2=$(free)
-NODE='(require server "vendor/field/server.wisp")
-(define on-connection (lambda (cid) (field-connection cid)))
-(define on-data (lambda (e) (field-data "x" e)))
-(define on-close (lambda (e) (field-closed e)))'
-start "$PA" node-n n "$NODE
-(field-serve \"n\" \"127.0.0.1:$NN\")" >/dev/null; waitport "$NN"
-start "$PB" node-m m "$NODE
-(field-serve \"m\" \"127.0.0.1:$NM\")" >/dev/null; waitport "$NM"
+start "$PA" node-n n "$("$H/tests/node-start" x "$NN" "$T/a/root")" >/dev/null; waitport "$NN"
+start "$PB" node-m m "$("$H/tests/node-start" x "$NM" "$T/b/root")" >/dev/null; waitport "$NM"
 KA=$("$TR" -p "$PA" new keys); KB=$("$TR" -p "$PB" new keys)
 key() { ev "$1" "$2" "(match (key-public \"$3\") ((ok p) p) ((err e) (match (key-new \"$3\") ((ok p) p) ((err x) \"\"))))" | tr -d '"'; }
 key "$PA" "$KA" gatekey >/dev/null; W=$(key "$PA" "$KA" writer)

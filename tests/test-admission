@@ -15,7 +15,7 @@ printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "
 "$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
 for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
 s=$("$TR" -p "$P" new node)
-printf '(require server "vendor/field/server.wisp")\n(event-buffer 64)\n(define on-connection (lambda (cid) (field-connection cid)))\n(define on-data (lambda (e) (field-data "t" e)))\n(define on-close (lambda (e) (field-closed e)))\n(field-serve "t" "127.0.0.1:%s")\n' "$N" \
+"$H/tests/node-start" t "$N" "$T/root" \
   | "$TR" -p "$P" eval "$s" - >/dev/null 2>&1
 for i in $(seq 1 40); do ss -ltn | grep -q ":$N " && break; sleep 0.25; done
 K=$("$TR" -p "$P" new keys)

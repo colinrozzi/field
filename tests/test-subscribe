@@ -19,23 +19,13 @@ printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "
 "$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
 for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
 s=$("$TR" -p "$P" new node)
-"$TR" -p "$P" eval "$s" - >/dev/null 2>&1 <<W
-(require server "vendor/field/server.wisp")
-(event-buffer 64)
-(define on-connection (lambda (cid) (field-connection cid)))
-(define on-data (lambda (e) (field-data "t" e)))
-(define on-close (lambda (e) (field-closed e)))
-(define on-tick (lambda (n) (field-tick n)))
-(define on-message (lambda (e) (field-sub-message e)))
-(field-serve "t" "127.0.0.1:$N")
-(field-subscribe-enable "$T/root" "127.0.0.1:$N" "vendor/field")
-(field-subscribe-max 3)
-W
+{ FIELD_SERVE=door "$H/tests/node-start" t "$N" "$T/root"; printf '(field-subscribe-max 3)\n'; } \
+  | "$TR" -p "$P" eval "$s" - >/dev/null 2>&1
 for i in $(seq 1 40); do ss -ltn | grep -q ":$N " && break; sleep 0.25; done
 K=$("$TR" -p "$P" new keys)
 python3 -I "$H/tests/subscribe-cases.py" "$TR" "$P" "$K" "$N" "$T"; rc=$?
-# a forwarder's manifest, as the node wrote it, with its code swapped for a dialer: it may dial
-# the node and nothing else (Theater's allowed_connect, lux)
+# a forwarder's manifest, as the node writes it, with its code swapped for a dialer: it may dial
+# nothing, not even the door (Theater's allowed_connect; it reads the node by msg-request, lux)
 O=$(free); python3 -c "import socket,time; s=socket.socket(); s.bind(('127.0.0.1',$O)); s.listen(); time.sleep(30)" & OTHER=$!
 mkdir -p "$T/root/dialer"
 printf '(define r (lambda (a) (match (tcp-connect a) ((ok c) "connected") ((err e) "refused"))))\n(fs-write "out" (string-append (r "127.0.0.1:%s") " " (r "127.0.0.1:%s")))\n' "$N" "$O" > "$T/root/dialer/forwarder.wisp"
@@ -46,6 +36,6 @@ if [ "$left" = 0 ]; then echo "ok   no forwarder manifests are left behind"; els
 sed -e "s|^path = .*|path = \"$T/root/dialer\"|" -e "s|report [0-9a-f-]* [0-9a-f]*|report $("$TR" -p "$P" eval "$K" '(self)' | tr -d '"')|" "$T/m.toml" > "$T/root/dialer.toml"
 "$TR" -p "$P" eval "$K" "(spawn-actor \"$T/root/dialer.toml\")" >/dev/null; sleep 2; kill $OTHER 2>/dev/null
 got=$(cat "$T/root/dialer/out" 2>/dev/null)
-if [ "$got" = "connected refused" ]; then echo "ok   a forwarder may dial the node and nothing else"
-else echo "FAIL a forwarder may dial the node and nothing else  (node, other: ${got:-no answer})"; rc=1; fi
+if [ "$got" = "refused refused" ]; then echo "ok   a forwarder may dial nothing"
+else echo "FAIL a forwarder may dial nothing  (door, other: ${got:-no answer})"; rc=1; fi
 [ $rc = 0 ] && echo "test-subscribe: ok" || { echo "test-subscribe: FAILED"; exit 1; }

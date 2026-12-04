@@ -1,19 +1,20 @@
 ; forwarder.wisp — one subscription's forwarder (experiment 0275, doc/field-subscribe). The node
-; (subscribe.wisp) spawns one per `sub` request and hands it that connection; from then on the
-; node only sends it one-way messages, so a slow or dead subscriber never holds the node up.
+; (subscribe.wisp) spawns one when its door asks ("forwarder ..."), and the door hands it the
+; subscriber's connection once it reports start ready; from then on the node only sends it
+; one-way "seen <id>" notices, so a slow or dead subscriber never holds the node up.
 ;
-; It reads the node the way any client does, with `pull` on the node's own address (no
-; filesystem view of the store: its only directory holds this file), so private/ stays out by
-; construction. On each wake it pulls from its cursor and writes, in order:
+; It subscribes itself and reads the node through its interface, `after` by msg-request (no
+; filesystem view of the store: its only directory holds this file; its tcp grant has no
+; connect), and after never returns private/. On each wake it reads from its cursor and writes:
 ;   ev <id> <scope> <kind> <len>\n<event file>     one per event under its prefixes
 ;   at <seen id>\n                                 after each page: resume after this
 ; A subscriber that reconnects sends `sub <its last at>`; frames since that `at` may come again
 ; (admit takes a repeat as a no-op), none are skipped. The stream never skips: when a write
 ; fails or takes over 10 s, the forwarder tells the node and stops, and the subscriber resumes.
 ;
-; Messages it takes (a message doesn't say who sent it; the first sub carries the node's token):
-;   sub <node actor> <node addr> <token> <after|-> <prefixes|->   once, after the handoff
-;   seen                                                          a wake: pull and write
+; Messages it takes (a message doesn't say who sent it; the first sub carries its token):
+;   sub <node actor> <token> <after|-> <prefixes|->   once, from the door after the handoff
+;   seen <id>                                         a wake: read and write
 ; and sends the node "closed <self> <token> <at|-> <why>", why one of timeout closed error.
 (event-buffer 16)
 (msg-register)

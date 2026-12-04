@@ -19,19 +19,7 @@ printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "
 for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
 node() {   # node NAME PORT: a node storing under NAME, with subscribe enabled
   local s; s=$("$TR" -p "$P" new "node-$1")
-  "$TR" -p "$P" eval "$s" - >/dev/null 2>&1 <<W
-(require paths "vendor/field/paths.wisp")
-(field-dir-set! "$1")
-(require server "vendor/field/server.wisp")
-(event-buffer 64)
-(define on-connection (lambda (cid) (field-connection cid)))
-(define on-data (lambda (e) (field-data "$1" e)))
-(define on-close (lambda (e) (field-closed e)))
-(define on-tick (lambda (n) (field-tick n)))
-(define on-message (lambda (e) (field-sub-message e)))
-(field-serve "$1" "127.0.0.1:$2")
-(field-subscribe-enable "$T/root" "127.0.0.1:$2" "vendor/field")
-W
+  FIELD_SERVE=door "$H/tests/node-start" "$1" "$2" "$T/root" "$1" | "$TR" -p "$P" eval "$s" - >/dev/null 2>&1
   for i in $(seq 1 40); do ss -ltn | grep -q ":$2 " && break; sleep 0.25; done; }
 follow() {   # follow NAME REMOTE-PORT LOCAL-PORT: a peer session copying remote into local
   local s; s=$("$TR" -p "$P" new "peer-$1")
