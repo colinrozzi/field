@@ -10,6 +10,14 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.9 — 2026-12-04
+
+From release-0.1: v0.1.8 plus a fallback (0281). A peer-follow whose remote refuses sub (a node
+without one: field-serve, or older) pulls instead (peer-pull, each tick) for 5 minutes, then tries
+sub again. The desktop on v0.1.8 followed server3 by sub while server3 still ran field-serve, which
+refused it, and server3 -> desktop stalled (00:36); with this a peer may move to subscriptions
+before the node it follows.
+
 ## v0.1.8 — 2026-12-04
 
 From release-0.1: v0.1.7 plus file policies for the door and forwarders (0281). A child's file
