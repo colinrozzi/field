@@ -10,6 +10,27 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.2 — 2026-12-03
+
+**Needs** wisp **v0.1.52** or later (`WISP`, unchanged).
+
+**Subscribe** (experiment 0275, doc/field-subscribe; opt-in, so a node that doesn't enable it is
+unchanged)
+- `sub <after|-> <prefixes|->` (#59, #60): what the node holds after the cursor, then each new
+  event as it is admitted, as `ev <id> <scope> <kind> <len>\n<file>` frames with `at <seen id>`
+  after each page. A forwarder actor per subscription does the writing; the node only sends it a
+  one-way wake, so no subscriber can make the node wait. private/ is never sent.
+- A start file enables it with `(field-subscribe-enable ROOT ADDR FIELD-DIR)` and routes
+  on-message to `field-sub-message`. Bounds: 64 forwarders (pending included), 16 prefixes, an
+  unknown cursor refused, a 10 s write timeout, a 15 s keepalive, fixed log words in
+  field/sub.log.
+- **Peers as subscribers** (#61): `peer-follow` and its data, close and tick handlers. Every
+  frame is checked (it hashes to its id, a len over 20000 is refused unread) and admitted through
+  the local node; refusals are recorded and the stream goes on; the cursor moves on `at`.
+  peer-pull and watch are unchanged.
+
+**Tests:** `test-subscribe`, `test-follow`.
+
 ## v0.1.1 — 2026-12-03
 
 **Needs** a theater-repl whose Theater has set-active "active-tls" (experiment 0270, theater#268):
