@@ -19,11 +19,11 @@
 ; Bounds (lux): at most 64 forwarders ((field-subscribe-max n) to change it), pending ones included; a pending one that hasn't
 ; reported in PENDING-S is stopped and its connection closed; one sub per connection (bytes after
 ; it are dropped). The forwarder's manifest grants only tcp (the node's address alone), messages,
-; a timer, and a directory holding only forwarder.wisp, whose sha256 is checked against this
+; a timer, and a directory holding only forwarder.wisp (each manifest is deleted once spawned), whose sha256 is checked against this
 ; field's before every spawn. Each forwarder that stops leaves one line in field/sub.log:
 ;   <s> sub <peer> closed at <seen id|-> : <timeout|closed|error|start>
 (module subscribe
-  (provide field-subscribe-enable field-subscribe-max field-sub-request field-sub-message field-sub-notify field-sub-tick field-sub-count)
+  (provide field-subscribe-enable field-subscribe-max field-sub-manifest field-sub-request field-sub-message field-sub-notify field-sub-tick field-sub-count)
   (require paths "./paths.wisp")
 
   (define MAX (vector 64))   ; forwarders, pending ones included (lux); field-subscribe-max sets it
@@ -107,11 +107,15 @@
         ((ok t) (if (string=? (sha256 t) (vector-ref EN 4)) 1 (begin (fs-write p (vector-ref EN 3)) 1)))
         ((err e) (begin (fs-write p (vector-ref EN 3)) 1))))))
 
+  ; the manifest a forwarder gets, for a test to check what it grants
+  (define field-sub-manifest (lambda (token) (manifest token)))
   (define manifest (lambda (token)
     (string-append
       "name = \"field-forwarder\"\nversion = \"0.1.0\"\npackage = \"built-in\"\n"
       "initial_state = \"start forwarder.wisp\\nreport " (self) " " token "\"\n"
       "[[handler]]\ntype = \"tcp\"\n"
+      ; allowed_listen too: tcp-transfer checks the receiver's allowed_listen against an accepted
+      ; connection, and without the list the forwarder could listen anywhere (lux asked, 12-03)
       "allowed_connect = [\"" (vector-ref EN 2) "\"]\nallowed_listen = [\"" (vector-ref EN 2) "\"]\n"
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
@@ -132,17 +136,25 @@
                   (begin
                     (code-ok)
                     (vector-set! EN 7 (+ (vector-ref EN 7) 1))
-                    (let (token (substring (sha256 (string-append (now-ms) " " (num->str (vector-ref EN 7)) " " cid)) 0 32))
+                    (let (token (new-token cid))
+                     (if (string=? token "") (err "no randomness")
                       (let (mp (string-append (vector-ref EN 1) "/" (vector-ref EN 6) "/f" (num->str (vector-ref EN 7)) ".toml"))
                         (begin
                           (fs-write (string-append (vector-ref EN 6) "/f" (num->str (vector-ref EN 7)) ".toml") (manifest token))
-                          (match (spawn-actor mp)
+                          (match (let (r (spawn-actor mp)) (begin (fs-delete (string-append (vector-ref EN 6) "/f" (num->str (vector-ref EN 7)) ".toml")) r))
                             ((err e) (err "can't start a forwarder"))
                             ((ok a)
                               (begin
                                 (map-set! PEND a (list cid token (now-s) (list-get w 1) (list-get w 2)
                                                        (match (tcp-peer cid) ((ok p) p) ((err e) "?"))))
-                                (ok "pending")))))))))))))))))
+                                (ok "pending"))))))))))))))))))
+
+  ; a forwarder's token: from random-bytes (lux), so no other local process can guess it; "" if
+  ; there is no randomness
+  (define new-token (lambda (cid)
+    (match (random-bytes 16)
+      ((ok b) (substring (hmac-sha256 b (string-append "field-sub " cid)) 0 32))
+      ((err e) ""))))   ; no randomness: the sub is refused, never a guessable token (lux)
 
   (define drop-pending (lambda (a why)
     (match (map-get PEND a)

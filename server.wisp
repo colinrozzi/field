@@ -42,7 +42,7 @@
 ; still follows from its own cursor, so a lost one costs nothing. Bytes so far wait in field/conn/<cid>, as a request can
 ; arrive in pieces.
 (module server
-  (provide field-connection field-data field-closed field-serve field-tick field-subscribe-enable field-subscribe-max field-sub-message)
+  (provide field-connection field-data field-closed field-serve field-tick field-subscribe-enable field-subscribe-max field-sub-manifest field-sub-message)
   (require paths "./paths.wisp")   ; the store's directory (0268): fpath, field-dir
   (require store "./store.wisp")
   (require subscribe "./subscribe.wisp")   ; sub: live pushes through forwarders (0275), opt-in
