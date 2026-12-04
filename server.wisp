@@ -42,9 +42,10 @@
 ; still follows from its own cursor, so a lost one costs nothing. Bytes so far wait in field/conn/<cid>, as a request can
 ; arrive in pieces.
 (module server
-  (provide field-connection field-data field-closed field-serve field-tick)
+  (provide field-connection field-data field-closed field-serve field-tick field-subscribe-enable field-subscribe-max field-sub-message)
   (require paths "./paths.wisp")   ; the store's directory (0268): fpath, field-dir
   (require store "./store.wisp")
+  (require subscribe "./subscribe.wisp")   ; sub: live pushes through forwarders (0275), opt-in
 
   (define MAX-REQUEST 20000)
   ; 2 MB: a put costs the daemon some 270x its size in memory today (each byte a
@@ -210,7 +211,7 @@
         (if (= (string-len r) 64)
           (let (after (field-seen-head))
             (begin
-              (if (string=? after before) "known" (tell-watchers after))
+              (if (string=? after before) "known" (begin (tell-watchers after) (field-sub-notify)))
               (ok-reply r)))
           (err-reply r))))))
 
@@ -232,6 +233,11 @@
                         (begin
                           (tcp-send cid (do-put-blob w (substring buf (+ j 1) (+ (+ j 1) n))))
                           (drain store cid (substring buf (+ (+ j 1) n) (string-len buf)))))))
+                (if (string=? verb "sub")
+                  ; the connection becomes the forwarder's: whatever follows sub on it is dropped
+                  (match (field-sub-request cid w)
+                    ((ok x) (begin (map-set! SAVED cid -1) (fs-delete (conn-path cid)) ""))
+                    ((err why) (begin (tcp-send cid (err-reply why)) (drain store cid (rest)))))
                 (if (string=? verb "admit")
                   (let (n (if (< (length w) 3) -1 (str->num (list-get w 2))))
                     (if (< n 0)
@@ -258,7 +264,7 @@
                               (begin (fs-append WATCHERS (string-append cid "\n"))
                                      (ok-reply (field-seen-head)))
                               (err-reply "unknown request")))))))))))
-                    (drain store cid (rest)))))))))))))
+                    (drain store cid (rest))))))))))))))
 
   (define field-connection (lambda (cid)
     (begin (tcp-activate cid) (tcp-set-active cid "active") "connected")))
@@ -299,6 +305,7 @@
         ((err why) (not-saved cid why))
         ((ok old)
           (let (left (drain store cid (string-append old (bytes->string (car (cdr e))))))
+            (if (= (saved-len cid) -1) "subscribing"
             (if (< (limit-for left) (string-len left))
               (begin (tcp-send cid (err-reply "request too large")) (tcp-close cid)
                      (fs-delete (conn-path cid)) (map-delete! SAVED cid) (map-delete! GREW cid) "too large")
@@ -306,7 +313,7 @@
                 (begin (fs-delete (conn-path cid)) (map-delete! SAVED cid) (map-delete! GREW cid) "data")
                 (match (fs-write (conn-path cid) left)
                   ((ok x) (begin (map-set! SAVED cid (string-len left)) (map-set! GREW cid (now-s)) "data"))
-                  ((err why) (not-saved cid why))))))))))))
+                  ((err why) (not-saved cid why)))))))))))))
 
   (define field-closed (lambda (e)
     (begin (fs-delete (conn-path (car e))) (map-delete! SAVED (car e)) (map-delete! GREW (car e)) (unwatch (car e)) "closed")))
@@ -314,7 +321,8 @@
   ; (field-tick name), from the serving file's on-tick: close every request
   ; that hasn't grown for IDLE-S
   (define field-tick (lambda (name)
-    (if (string=? name "field-idle") (sweep-idle (map-keys GREW) (now-s)) "other")))
+    (if (string=? name "field-idle") (sweep-idle (map-keys GREW) (now-s))
+      (if (string=? name "field-sub") (field-sub-tick name) "other"))))
   (define sweep-idle (lambda (ks t)
     (if (null? ks) "swept"
       (begin
