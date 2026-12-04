@@ -137,6 +137,7 @@
                     (code-ok)
                     (vector-set! EN 7 (+ (vector-ref EN 7) 1))
                     (let (token (new-token cid))
+                     (if (string=? token "") (err "no randomness")
                       (let (mp (string-append (vector-ref EN 1) "/" (vector-ref EN 6) "/f" (num->str (vector-ref EN 7)) ".toml"))
                         (begin
                           (fs-write (string-append (vector-ref EN 6) "/f" (num->str (vector-ref EN 7)) ".toml") (manifest token))
@@ -146,13 +147,14 @@
                               (begin
                                 (map-set! PEND a (list cid token (now-s) (list-get w 1) (list-get w 2)
                                                        (match (tcp-peer cid) ((ok p) p) ((err e) "?"))))
-                                (ok "pending")))))))))))))))))
+                                (ok "pending"))))))))))))))))))
 
-  ; a forwarder's token: from random-bytes (lux), so no other local process can guess it
+  ; a forwarder's token: from random-bytes (lux), so no other local process can guess it; "" if
+  ; there is no randomness
   (define new-token (lambda (cid)
     (match (random-bytes 16)
       ((ok b) (substring (hmac-sha256 b (string-append "field-sub " cid)) 0 32))
-      ((err e) (substring (sha256 (string-append (now-ms) " " (num->str (vector-ref EN 7)) " " cid)) 0 32)))))
+      ((err e) ""))))   ; no randomness: the sub is refused, never a guessable token (lux)
 
   (define drop-pending (lambda (a why)
     (match (map-get PEND a)
