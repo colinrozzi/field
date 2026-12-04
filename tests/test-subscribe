@@ -39,9 +39,11 @@ python3 -I "$H/tests/subscribe-cases.py" "$TR" "$P" "$K" "$N" "$T"; rc=$?
 O=$(free); python3 -c "import socket,time; s=socket.socket(); s.bind(('127.0.0.1',$O)); s.listen(); time.sleep(30)" & OTHER=$!
 mkdir -p "$T/root/dialer"
 printf '(define r (lambda (a) (match (tcp-connect a) ((ok c) "connected") ((err e) "refused"))))\n(fs-write "out" (string-append (r "127.0.0.1:%s") " " (r "127.0.0.1:%s")))\n' "$N" "$O" > "$T/root/dialer/forwarder.wisp"
-m=$(ls "$T/root/field/sub/"*.toml | head -1)
+left=$(ls "$T/root/field/sub/" | wc -l)
+if [ "$left" = 0 ]; then echo "ok   no forwarder manifests are left behind"; else echo "FAIL no forwarder manifests are left behind  ($left)"; rc=1; fi
 "$TR" -p "$P" eval "$K" '(msg-register)' >/dev/null
-sed -e "s|^path = .*|path = \"$T/root/dialer\"|" -e "s|report [0-9a-f-]* [0-9a-f]*|report $("$TR" -p "$P" eval "$K" '(self)' | tr -d '"')|" "$m" > "$T/root/dialer.toml"
+"$TR" -p "$P" eval "$s" "(field-sub-manifest \"0123456789abcdef0123456789abcdef\")" > "$T/m.toml"
+sed -e "s|^path = .*|path = \"$T/root/dialer\"|" -e "s|report [0-9a-f-]* [0-9a-f]*|report $("$TR" -p "$P" eval "$K" '(self)' | tr -d '"')|" "$T/m.toml" > "$T/root/dialer.toml"
 "$TR" -p "$P" eval "$K" "(spawn-actor \"$T/root/dialer.toml\")" >/dev/null; sleep 2; kill $OTHER 2>/dev/null
 got=$(cat "$T/root/dialer/out" 2>/dev/null)
 if [ "$got" = "connected refused" ]; then echo "ok   a forwarder may dial the node and nothing else"
