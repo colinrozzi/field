@@ -1,5 +1,6 @@
 ; door.wisp — the node's TCP front door (experiment 0275 stage 2, doc/field-subscribe). Its own
-; actor, started by field-node-serve (server.wisp), which then sends it "door <node> <addr>". It
+; actor, started by field-node-serve (server.wisp), which writes its node and address to door.conf
+; in the door's own directory first. It
 ; listens on addr (loopback; the gate stays the only way in from outside), frames each
 ; connection's bytes into whole requests in the line protocol, and passes each to the node with
 ; msg-request, writing back the reply. It parses nothing else: every check is the node's (lux 1).
@@ -113,13 +114,16 @@
                 (begin (map-set! BUF cid left) "data"))))))))))
 (define on-close (lambda (e) (begin (map-delete! BUF (car e)) (map-delete! WATCH (car e)) "closed")))
 
-(define tell-watchers (lambda (cs m) (if (null? cs) "told" (begin (tcp-send (car cs) m) (tell-watchers (cdr cs) m)))))
+; a watcher whose write fails (gone, or slower than the 10 s write timeout) is dropped, so it holds
+; the door up at most once (lux); watch retires once its users subscribe instead
+(define tell-watchers (lambda (cs m)
+  (if (null? cs) "told"
+    (begin
+      (match (tcp-send (car cs) m) ((ok x) 0) ((err e) (close-conn (car cs))))
+      (tell-watchers (cdr cs) m)))))
 (define on-message (lambda (e)
   (let (m (bytes->string (car e)))
     (let (w (split-from m b-space 0 (list)))
-      (if (and (= (length w) 3) (string=? (list-get w 0) "door") (string=? (vector-ref D 0) ""))
-        (begin (vector-set! D 0 (list-get w 1)) (vector-set! D 1 (list-get w 2))
-               (match (tcp-listen (list-get w 2)) ((ok x) "listening") ((err x) (string-append "can't listen: " x))))
         (if (and (= (length w) 2) (string=? (list-get w 0) "seen"))
           (tell-watchers (map-keys WATCH) (reply "ok" (list-get w 1)))
           ; "start ready <forwarder> <token>": hand it its connection, then tell it what to send
@@ -138,4 +142,11 @@
                           (msg-send (list-get w 2) (string-append "sub " (vector-ref D 0) " " (list-get p 1) " "
                                                                   (list-get p 2) " " (list-get p 3)))
                           "handed")))))))
-            "ignored")))))))
+            "ignored"))))))
+
+; start: the node and address from door.conf in this door's own directory, written by the node
+; before it spawned the door ("<node actor> <addr>"), not from a message, which any local actor
+; could send first (lux); then listen
+(let (w (split-from (match (fs-read-text "door.conf") ((ok t) t) ((err e) "")) b-space 0 (list)))
+  (if (< (length w) 2) "no door.conf"
+    (begin (vector-set! D 0 (list-get w 0)) (vector-set! D 1 (list-get w 1)) (tcp-listen (list-get w 1)))))
