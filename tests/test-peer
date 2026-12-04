@@ -16,7 +16,7 @@ printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "
 for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
 node() {   # node DIR PORT: a node session storing under DIR
   local s; s=$("$TR" -p "$P" new "node-$1")
-  printf '(require paths "vendor/field/paths.wisp")\n(field-dir-set! "%s")\n(require server "vendor/field/server.wisp")\n(event-buffer 64)\n(define on-connection (lambda (cid) (field-connection cid)))\n(define on-data (lambda (e) (field-data "%s" e)))\n(define on-close (lambda (e) (field-closed e)))\n(field-serve "%s" "127.0.0.1:%s")\n' "$1" "$1" "$1" "$2" \
+  "$H/tests/node-start" "$1" "$2" "$T/root" "$1" \
     | "$TR" -p "$P" eval "$s" - >/dev/null 2>&1
   for i in $(seq 1 40); do ss -ltn | grep -q ":$2 " && break; sleep 0.25; done; }
 NA=$(free); NB=$(free); NC=$(free); ND=$(free)

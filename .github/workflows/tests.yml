@@ -11,12 +11,20 @@ permissions:
 env:
   # the theater-repl these tests run on: a release with relative requires (wisp #157) and [tcp.client_tls] ca_cert (#161, for test-gate) and set-active "active-tls" (v0.1.52, for the gate), checked
   # by size and sha256 before it runs, not by its tag alone (lux; tags can move)
-  THEATER_REPL_VERSION: v0.1.52
-  THEATER_REPL_SHA256: 67e3c0d36a7cb9282409d3533e7fa19c2eeb53bc84ccf9906d2cb321c36c30d6
-  THEATER_REPL_SIZE: "33717432"
+  THEATER_REPL_VERSION: v0.1.53
+  THEATER_REPL_SHA256: e2f0f1e9cdc956f1c99205503ac7459d84e5ae5795cdf16a45fe83aeb21d0a33
+  THEATER_REPL_SIZE: "33737912"
 jobs:
   tests:
     runs-on: ubuntu-24.04
+    # door: nodes behind their front door (field-node-serve, 0275 stage 2); tcp: nodes on TCP
+    # themselves (field-serve), as consumers that haven't moved run them. tests/node-start reads it.
+    strategy:
+      fail-fast: false
+      matrix:
+        serve: [door, tcp]
+    env:
+      FIELD_SERVE: ${{ matrix.serve }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

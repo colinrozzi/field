@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# tests/node-start STORE PORT ROOT [DIR] — print the start forms for a test node named STORE on
+# 127.0.0.1:PORT, the field at vendor/field under the daemon's ROOT (absolute), its store in DIR
+# (default: field). FIELD_SERVE picks how it serves:
+#   door (default)  the node's interface plus its TCP door (field-node-serve, 0275 stage 2); sub works
+#   tcp             the node on TCP itself (field-serve), as consumers that haven't moved still run it
+set -u
+store=$1 port=$2 root=$3 dir=${4:-}
+[ -n "$dir" ] && printf '(require paths "vendor/field/paths.wisp")\n(field-dir-set! "%s")\n' "$dir"
+printf '(require server "vendor/field/server.wisp")\n(event-buffer 64)\n(define on-tick (lambda (n) (field-tick n)))\n'
+case ${FIELD_SERVE:-door} in
+  tcp)
+    printf '(define on-connection (lambda (cid) (field-connection cid)))\n(define on-data (lambda (e) (field-data "%s" e)))\n(define on-close (lambda (e) (field-closed e)))\n(field-serve "%s" "127.0.0.1:%s")\n' "$store" "$store" "$port" ;;
+  *)
+    printf '(define on-request (lambda (e) (field-request e)))\n(define on-message (lambda (e) (field-node-message e)))\n(field-node-serve "%s" "127.0.0.1:%s" "%s" "vendor/field")\n' "$store" "$port" "$root" ;;
+esac
