@@ -18,8 +18,9 @@ follows server3 by subscription too, so both directions are subscriptions throug
 under a per-service manifest needs message-server `senders = ["children"]` and the runtime
 'children' scope (`[permission_policy.runtime] config = { inspect = false, mutate = false,
 children = true }`, theater#272, wisp v0.1.55); tests/test-boot runs under exactly that, and
-checks the node kills a forwarder whose subscriber left. CI runs on v0.1.55 (WISP stays v0.1.53:
-the field's code needs nothing newer; the children scope is the daemon's).
+checks the node kills a forwarder whose subscriber left. **Needs wisp v0.1.55 (`WISP`):** the
+modules alone would run on v0.1.53, but server3's start file now spawns through the children scope,
+and the runtime gate reads WISP, so a daemon older than v0.1.55 never gets this release (lux).
 
 ## v0.1.6 — 2026-12-03
 
