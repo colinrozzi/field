@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# tests/test-node — the node's interface called directly (server.wisp field-request, 0275 stage 2),
+# from another session by msg-request, on a throwaway daemon with this checkout at vendor/field:
+#   - get and after answer; private/ is never returned by either
+#   - after caps its limit (50) whatever the caller asks
+#   - a subscriber gets "seen <id>" after an admit; one that has gone is unsubscribed (lux 4)
+#   - subscribe past the cap (3 here) is refused
+#   - the door's manifest grants no runtime, process or store filesystem
+#   tests/test-node   (THEATER_REPL: v0.1.53+, Wisp actors answer requests)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free); N=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+s=$("$TR" -p "$P" new node)
+{ FIELD_SERVE=door "$H/tests/node-start" t "$N" "$T/root"; printf '(field-subscribe-max 3)\n'; } | "$TR" -p "$P" eval "$s" - >/dev/null 2>&1
+for i in $(seq 1 40); do ss -ltn | grep -q ":$N " && break; sleep 0.25; done
+NODE=$("$TR" -p "$P" eval "$s" '(self)' | tr -d '"')
+K=$("$TR" -p "$P" new keys)
+python3 -I - "$TR" "$P" "$K" "$N" "$NODE" "$s" <<'PY'
+import hashlib, socket, subprocess, sys, time
+tr, port, keys, node_port, node, node_session = sys.argv[1:]
+bad = []
+def check(name, cond, info=""):
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"  ({info})"))
+    if not cond: bad.append(name)
+def ev(sess, form):
+    return subprocess.run([tr, "-p", port, "eval", sess, form], capture_output=True, text=True).stdout.strip()
+def new(name): return subprocess.run([tr, "-p", port, "new", name], capture_output=True, text=True).stdout.strip()
+def ask(sess, text):
+    """the node's reply to one request, by msg-request from sess"""
+    esc = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    return ev(sess, f'(match (msg-request "{node}" "{esc}") ((ok b) (bytes->string b)) ((err e) (string-append "ERR " e)))').strip('"').encode().decode("unicode_escape")
+W = ev(keys, '(match (key-new "w") ((ok p) p) ((err e) e))').strip('"')
+def admit(scope, body):
+    text = f"field 1\nauthor {W}\nscope {scope}\nkind x.note\ntime {int(time.time() * 1000)}\nbody {len(body.encode())}\n{body}"
+    eid = hashlib.sha256(text.encode()).hexdigest()
+    sig = ev(keys, f'(match (sign "w" "{eid}") ((ok v) v) ((err e) e))').strip('"')
+    r = ask(keys, f"admit {sig} {len(text.encode())}\n{text}")
+    assert r.startswith("ok 64"), r
+    return eid
+a = admit("x/one", "first")
+p = admit("private/x", "secret")
+check("admit and get answer by request", ask(keys, f"get {a}\n").startswith("ok"))
+check("get never returns private/", ask(keys, f"get {p}\n").startswith("err"))
+af = ask(keys, "after - - 5\n")
+check("after answers, without private/", af.startswith("ok") and a in af and p not in af, af[:200])
+for i in range(60):
+    admit("x/many", f"n{i}")
+big = ask(keys, "after - - 1000\n")
+import re
+recs = len(re.findall(r"^[0-9a-f]{64} \S+ \S+ \d+$", big, re.M))
+check("after caps its limit at 50", big.startswith("ok") and recs <= 50 and big.split("\n")[1].endswith(" 1"), f"{recs} records")
+# a subscriber session: subscribe, then an admit tells it
+sub = new("sub")
+ev(sub, "(msg-register)"); ev(sub, '(define on-message (lambda (e) (bytes->string (car e))))')
+me = ev(sub, "(self)").strip('"')
+check("subscribe answers", ask(sub, f"subscribe {me} - -\n").startswith("ok"))
+n = admit("x/live", "for the subscriber")
+time.sleep(1)
+got = subprocess.run([tr, "-p", port, "read", sub, "--after", "0"], capture_output=True, text=True).stdout
+check("a subscriber gets seen <id> after an admit", "on-message: seen " in got, got[-300:])
+# a subscriber that has gone is dropped at the next notice, freeing its slot (cap 3)
+gone = []
+for i in range(2):
+    g = new(f"gone{i}"); gm = ev(g, "(self)").strip('"')
+    ask(g, f"subscribe {gm} - -\n"); gone.append((g, gm))
+x = new("extra"); xm = ev(x, "(self)").strip('"')
+check("subscribe past the cap is refused", "too many" in ask(x, f"subscribe {xm} - -\n"))
+for g, gm in gone:
+    subprocess.run([tr, "-p", port, "stop", g], capture_output=True)
+time.sleep(1)
+admit("x/after-gone", "the notice that finds them gone")
+time.sleep(1)
+check("subscribers that have gone are unsubscribed", ask(x, f"subscribe {xm} - -\n").startswith("ok"))
+# the door's manifest
+m = ev(node_session, '(field-door-manifest "/r" "0123456789abcdef0123456789abcdef" "127.0.0.1:1")').strip('"').encode().decode("unicode_escape")
+types = [l.split('"')[1] for l in m.splitlines() if l.startswith("type = ")]
+check("the door's manifest has no runtime, process or store filesystem",
+      "runtime" not in " ".join(types) and "process" not in types and "allowed_connect = []" in m and "field-door" in m, types)
+sys.exit(1 if bad else 0)
+PY
+[ $? = 0 ] && echo "test-node: ok" || { echo "test-node: FAILED"; exit 1; }
