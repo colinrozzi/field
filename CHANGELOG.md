@@ -29,6 +29,15 @@ a request can't stop one (theater#269).
   and on-tick (field-tick) and drops on-connection, on-data and on-close. `field-serve` (the node
   on TCP itself) is unchanged, without sub; CI runs every suite both ways (`FIELD_SERVE`).
 
+**The node checks validity only** (0276 part 10, colin 12-03): admit no longer reads the rules.
+It checks the id (sha256 of the text), the signature, format and size (MAX-BODY), and that the
+parents are held; private/ is still never served. Who may make a step is the readers' business:
+each of lux's list (C1–C9) checks keys itself. field/rules stays as a key list (registrars,
+protected names, lib/pr's approvers). An event the rules used to refuse is now stored; field/ids
+still ignores what idmodel doesn't allow. test-admission and test-guards follow (the guards are
+the signature, the id, the body size, missing parents, and protected names in field/ids);
+test-peer's refusal is now a missing parent.
+
 **Readers check keys themselves** (0276 C7–C9, before the node stops checking rules)
 - **groupmodel** (C7): a group event counts only when its author is a key of its `from`: a
   current key always, a past key only until its id.retire is read, in the store's order

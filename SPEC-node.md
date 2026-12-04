@@ -183,7 +183,9 @@ Which authors may write which scopes is the node's **rules** (section 5).
    else is checked** (not even the sig): a repeat is a no-op.
 3. Parse the text (2.6). On failure, return the reason.
 4. Verify sig against the author and id (2.4). Failure: `bad signature`.
-5. Check the rules (below). Failure: `author may not write to this scope`.
+5. (Until 0276 part 10, 2026-12-03: check the rules, below. The node no longer
+   does: it checks validity only, and who may make a step is the readers'
+   business, through keys, SPEC-id.)
 6. Every parent must be an event the node holds. Failure: `missing parent
    <first missing id>`. The event is refused, not kept waiting; the sender
    must send parents first.
@@ -193,7 +195,7 @@ Which authors may write which scopes is the node's **rules** (section 5).
 
 A reason is returned with the prefix `error: `, e.g. `error: bad signature`.
 
-**Rules.** The file `field/rules` holds lines `<scope prefix> <who>`, where
+**Rules** (a key list since 0276; not admission). The file `field/rules` holds lines `<scope prefix> <who>`, where
 `<who>` is one of:
 
 - an author key, or `*`;

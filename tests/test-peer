@@ -3,7 +3,8 @@
 # own session with its own store directory (field-dir-set!), the field at vendor/field:
 #   - everything a has reaches b, and pulling again copies nothing new
 #   - wants ("x/") copies only those scopes, to c
-#   - an event d's rules refuse is listed in the peer's .refused file, and the rest still copy
+#   - an event d refuses (its parent is in a scope d's peer doesn't want, so it is missing there)
+#     is listed in the peer's .refused file, and the rest still copy
 #   tests/test-peer     (THEATER_REPL: a theater-repl with relative requires, wisp #157)
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
@@ -22,9 +23,7 @@ node() {   # node DIR PORT: a node session storing under DIR
 NA=$(free); NB=$(free); NC=$(free); ND=$(free)
 node a "$NA"; node b "$NB"; node c "$NC"; node d "$ND"
 K=$("$TR" -p "$P" new keys)
-# d admits only x/ (signed by the key "w"); its rules file goes in before anything is sent
 W=$("$TR" -p "$P" eval "$K" '(match (key-new "w") ((ok p) p) ((err e) ""))' | tr -d '"')
-printf 'x/ %s\n' "$W" > "$T/root/d/rules"
 PE=$("$TR" -p "$P" new peer)
 "$TR" -p "$P" eval "$PE" '(require paths "vendor/field/paths.wisp")' >/dev/null
 "$TR" -p "$P" eval "$PE" '(field-dir-set! "peerstate")' >/dev/null
@@ -36,8 +35,9 @@ tr, port, keys, pe, na, nb, nc, nd, root = sys.argv[1:]
 def ev(s, form):
     return subprocess.run([tr, "-p", port, "eval", s, form], capture_output=True, text=True).stdout.strip().strip('"')
 W = ev(keys, '(match (key-public "w") ((ok p) p) ((err e) e))')
-def post(scope, body):
-    text = f"field 1\nauthor {W}\nscope {scope}\nkind x.note\ntime {int(time.time() * 1000)}\nbody {len(body.encode())}\n{body}"
+def post(scope, body, parent=None):
+    ptxt = f"parent {parent}\n" if parent else ""
+    text = f"field 1\nauthor {W}\nscope {scope}\nkind x.note\ntime {int(time.time() * 1000)}\n{ptxt}body {len(body.encode())}\n{body}"
     eid = hashlib.sha256(text.encode()).hexdigest()
     sig = ev(keys, f'(match (sign "w" "{eid}") ((ok v) v) ((err e) e))')
     c = socket.create_connection(("127.0.0.1", int(na))); c.sendall(f"admit {sig} {len(text.encode())}\n".encode() + text.encode())
@@ -56,6 +56,7 @@ def pull(name, remote, local, wants):
         if r != "more": break
     return out
 ids = {k: post(k, k) for k in ("x/1", "x/2", "y/1")}
+ids["x/child"] = post("x/child", "child of y/1", parent=ids["y/1"])
 bad = []
 r = pull("a-to-b", na, nb, [])
 if not all(has(nb, i) for i in ids.values()): bad.append(f"b lacks some of a's events after pulling ({r})")
@@ -64,12 +65,13 @@ if r2[-1] == "more": bad.append(f"a second pull still had more: {r2}")
 pull("a-to-c", na, nc, ["x/"])
 if not (has(nc, ids["x/1"]) and has(nc, ids["x/2"])): bad.append("c lacks an x/ event (wants x/)")
 if has(nc, ids["y/1"]): bad.append("c has y/1 though it wants only x/")
-pull("a-to-d", na, nd, [])
-if not (has(nd, ids["x/1"]) and has(nd, ids["x/2"])): bad.append("d lacks an x/ event, which its rules admit")
-if has(nd, ids["y/1"]): bad.append("d admitted y/1, which its rules close")
+# d wants x/ only, so x/child's parent (y/1) never reaches it: d refuses x/child (missing parent)
+pull("a-to-d", na, nd, ["x/"])
+if not (has(nd, ids["x/1"]) and has(nd, ids["x/2"])): bad.append("d lacks an x/ event")
+if has(nd, ids["x/child"]): bad.append("d admitted x/child without its parent")
 ref = os.path.join(root, "peerstate", "peers", "a-to-d.refused")
 txt = open(ref).read() if os.path.exists(ref) else ""
-if ids["y/1"] not in txt: bad.append(f"the refusal of y/1 isn't in {ref}: {txt[:200]!r}")
+if ids["x/child"] not in txt or "missing parent" not in txt: bad.append(f"the refusal of x/child isn't in {ref}: {txt[:200]!r}")
 for b in bad: print("FAIL", b)
 sys.exit(1 if bad else 0)
 PY

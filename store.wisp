@@ -306,22 +306,10 @@
   (define protected? (lambda (scope)
     (let (rs (best-rules scope)) (if (null? rs) 0 (if (string=? (nth (car rs) 0) scope) 1 0)))))
   (define in-list? (lambda (x xs) (if (null? xs) 0 (if (string=? x (car xs)) 1 (in-list? x (cdr xs))))))
-  (define admits (lambda (r e)
-    (let (who (nth r 1))
-      (if (= (length r) 4)
-        (and (string=? who (event-author e)) (< (str->num (event-time e)) (str->num (nth r 3))))
-        (or (string=? who (event-author e)) (string=? who "*")
-            (and (string=? who "id")
-                 (= (id-key-ok IDS (id-from (event-body e)) (event-author e) (event-time e)) 1)))))))
-  (define may-write (lambda (e)
-    (if (string=? (read-or (fpath "rules") "") "") 1
-      (if (= (grandfathered? (event-id e)) 1) 1
-      (let (rs (best-rules (event-scope e)))
-        (if (null? rs) 0
-          (if (= (id-scope? (event-scope e)) 1)
-            (if (= (protected? (event-scope e)) 1) (in-list? (event-author e) (registrars (event-scope e)))
-              (id-may-write IDS (substring (event-scope e) 3 (string-len (event-scope e))) (event-author e) (registrars (event-scope e))))
-            (if (null? (filter (lambda (r) (admits r e)) rs)) 0 1))))))))
+  ; (0276 part 10) The rules no longer decide what the node admits: it checks validity only (the
+  ; id is the sha256 of the text, the signature, format and size, parents held). Who may make a
+  ; step is the state machines' business, and readers check keys themselves (C1-C9). field/rules
+  ; stays as the key list that registrars and protected? read here, and lib/pr reads (SPEC-node 5).
 
   ; the parents in ps we do not hold, in order (a tail loop: 0088)
   (define missing-from (lambda (ps out)
@@ -339,7 +327,6 @@
       (let (e (parse id sig text))
         (if (bad? e) (bad-reason e)
         (if (= (sig-ok (event-author e) sig id) 0) "error: bad signature"
-        (if (= (may-write e) 0) "error: author may not write to this scope"
         (let (missing (missing-parents (event-parents e)))
           (if (not (null? missing)) (string-append "error: missing parent " (car missing))
             (begin
@@ -351,7 +338,7 @@
                           (protected? (event-scope e)))
                 "")
               (record-seen store (list id))
-              id))))))))))))
+              id)))))))))))
 
   ; -> the new event's id, or "error: ..."
   (define field-append (lambda (store author scope kind body parents links)

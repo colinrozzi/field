@@ -45,42 +45,36 @@ bad = []
 def case(name, got, want):
     if got[0] != want:
         bad.append(f"{name}: wanted {'admitted' if want else 'refused'}, got {got[1]}")
-# no rules file: every scope is open (today's default; 0268 leaves it alone)
-case("no rules: anything", admit("b", "x/any", "x.note", "hi"), True)
+# 0276 part 10: the rules no longer decide admission; the node checks validity only. Events the
+# rules used to refuse are admitted now; who may make a step is the readers' business.
 T0 = int(time.time() * 1000)
 rules("open/ *", f"pinned/ {A}", f"old/ {A} before {T0}", f"id/ {REG}", f"id/prot {REG}", "idsc/ id")
 case("an open scope, any key", admit("b", "open/x", "x.note", "hi"), True)
-case("a pinned scope, its key", admit("a", "pinned/x", "x.note", "hi"), True)
-case("a pinned scope, another key", admit("b", "pinned/x", "x.note", "hi"), False)
-case("a scope no rule names", admit("a", "closed/x", "x.note", "hi"), False)
-case("'before': an event older than the deadline", admit("a", "old/x", "x.note", "hi", t=T0 - 1000), True)
-case("'before': an event at or after the deadline", admit("a", "old/x", "x.note", "hi", t=T0 + 1000), False)
-case("'before': another key, even before it", admit("b", "old/x", "x.note", "hi", t=T0 - 1000), False)
-# ids (SPEC-id): the registrar registers a name; then an 'id' scope takes its key for that name only
-case("the registrar registers alice", admit("reg", "id/alice", "id.key", f"from alice\nkey {ALICE}\nlabel x\n"), True)
-case("a non-registrar registers bob", admit("b", "id/bob", "id.key", f"from bob\nkey {BOB}\nlabel x\n"), False)
-case("an 'id' scope, alice's key as alice", admit("alice", "idsc/x", "x.note", "from alice\n\nhi"), True)
-case("an 'id' scope, another key claiming alice", admit("b", "idsc/x", "x.note", "from alice\n\nhi"), False)
-case("an 'id' scope, an unregistered name", admit("bob", "idsc/x", "x.note", "from bob\n\nhi"), False)
-# a protected name (its own id/<name> line): only that line's keys change it, not its own key
+case("a pinned scope, another key: admitted now", admit("b", "pinned/x", "x.note", "hi"), True)
+case("a scope no rule names: admitted now", admit("a", "closed/x", "x.note", "hi"), True)
+case("'before': after the deadline: admitted now", admit("a", "old/x", "x.note", "hi", t=T0 + 1000), True)
+case("an 'id' scope, another key claiming alice: admitted now", admit("b", "idsc/x", "x.note", "from alice\n\nhi"), True)
+# identities still follow their own rules in field/ids (idmodel), even though admission doesn't
 case("the registrar registers prot", admit("reg", "id/prot", "id.key", f"from prot\nkey {PROT}\nlabel x\n"), True)
-case("a protected name's own key adds a key", admit("prot", "id/prot", "id.key", f"from prot\nkey {B}\nlabel y\n"), False)
-case("an unprotected name's own key adds a key", admit("alice", "id/alice", "id.key", f"from alice\nkey {B}\nlabel y\n"), True)
-# grandfather <id> (0255): that exact event, and nothing else
-held = make("b", "gf/x", "x.note", "old history")
-case("history, before its grandfather line", send(held), False)
-rules("open/ *", f"grandfather {'ab' * 32}")
-case("a grandfather line naming another id", send(held), False)
-rules("open/ *", f"grandfather {held[0]}")
-case("history, grandfathered", send(held), True)
-case("the same author and scope, not listed", admit("b", "gf/x", "x.note", "new"), False)
-case("a scope named 'grandfather' isn't opened", admit("b", "grandfather", "x.note", "x"), False)
-# the signature must be the author's over the event's id
+before = open(os.path.join(fdir, "ids", "prot", "keys")).read()
+case("a protected name's own key adding a key is stored", admit("prot", "id/prot", "id.key", f"from prot\nkey {B}\nlabel y\n"), True)
+after = open(os.path.join(fdir, "ids", "prot", "keys")).read()
+if before != after: bad.append("a protected name's own key changed field/ids (0276 C8): " + after)
+case("a non-registrar registering bob is stored", admit("b", "id/bob", "id.key", f"from bob\nkey {BOB}\nlabel x\n"), True)
+if os.path.exists(os.path.join(fdir, "ids", "bob", "keys")): bad.append("a non-registrar registered bob in field/ids")
+# what the node still checks: the signature, the id, format and size, parents
 case("a signature by another key", admit("a", "open/x", "x.note", "forged", sign_as="b"), False)
-# the id is the sha256 of the whole text (sha-of), so a body changed under its original signature is
-# another event, whose id the signature doesn't cover (lux: grandfather lines hang on this)
 orig = make("a", "open/x", "x.note", "original")
 case("a body changed under the original signature", send((orig[0], orig[1], orig[2].replace("original", "ORIGINAL"))), False)
+case("a body over MAX-BODY", admit("a", "open/x", "x.note", "x" * 16385), False)
+def with_parent(p):
+    pub = key("a")
+    text = f"field 1\nauthor {pub}\nscope open/x\nkind x.note\ntime {int(time.time() * 1000)}\nparent {p}\nbody 2\nhi"
+    eid = hashlib.sha256(text.encode()).hexdigest()
+    return eid, ev(f'(match (sign "a" "{eid}") ((ok v) v) ((err e) e))'), text
+mp = send(with_parent("ab" * 32))
+case("a missing parent", mp, False)
+if "missing parent" not in mp[1]: bad.append(f"the missing-parent event was refused for another reason: {mp[1]}")
 for b in bad: print("FAIL", b)
 sys.exit(1 if bad else 0)
 PY
