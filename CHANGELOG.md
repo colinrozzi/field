@@ -12,6 +12,10 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
 ## Unreleased
 
+**The door and forwarders link to the node** (0281, lux; v0.1.6 on release-0.1): lifecycle `link`,
+so they end when it does. Theater doesn't stop a parent's children, and a door left from before a
+node restart would hold the address its successor's door needs. tests/test-restart.
+
 **Door and forwarders: parent-child messages only** (0281). Under a per-service manifest a
 service's message-server takes messages only from its spawner (and its children if `senders`
 says `children`), and the door and the forwarders are siblings. So a forwarder reports its start
