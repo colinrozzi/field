@@ -10,7 +10,10 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## Unreleased
+## v0.1.4 — 2026-12-03
+
+v0.1.3 plus one fix, from release-0.1 (it has none of main's later changes: the node still
+checks the rules, 0276 part 10 waits).
 
 **Door and forwarders: parent-child messages only** (0281). Under a per-service manifest a
 service's message-server takes messages only from its spawner (and its children if `senders`
@@ -21,6 +24,8 @@ serving under a manifest needs message-server `senders = ["children"]`, and the 
 to spawn (a `[permission_policy.runtime]` grant; Theater's children-only scope, coming, is the
 narrow one). tests/test-boot runs the node under server3's node.toml grants. **v0.1.3 doesn't work
 under per-service manifests; use v0.1.4.**
+
+## v0.1.3 — 2026-12-03 (don't use under per-service manifests: see v0.1.4)
 
 **Needs** wisp **v0.1.53** or later (`WISP`): Wisp actors answer requests (on-request, 0277), and
 a request can't stop one (theater#269).
