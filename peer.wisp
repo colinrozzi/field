@@ -456,10 +456,12 @@
                     (if (and (= (length w) 2) (string=? (list-get w 0) "at"))
                       (if (= (hex64? (list-get w 1)) 0) "bad frame"
                         (begin (vector-set! v 1 rest) (fs-write-durable (cursor-path name) (list-get w 1)) "more"))
-                      (if (and (= (length w) 5) (string=? (list-get w 0) "ev") (= (all-digits? (list-get w 4) 0) 1))
+                      (if (and (= (length w) 5) (string=? (list-get w 0) "ev") (= (all-digits? (list-get w 4) 0) 1)
+                               (<= (string-len (list-get w 4)) 9))   ; more digits could overflow s32 (lux)
                         (let (n (digits-from (list-get w 4) 0 0))
                           (if (< MAX-EVENT n)
-                            (begin (vector-set! v 1 rest) (vector-set! v 2 n) (refuse name (list-get w 1) "a frame over MAX-EVENT") "more")
+                            (begin (vector-set! v 1 rest) (vector-set! v 2 n)
+                                   (refuse name (if (= (hex64? (list-get w 1)) 1) (list-get w 1) "-") "a frame over MAX-EVENT") "more")
                             (if (< (string-len rest) n) "wait"
                               (begin (vector-set! v 1 (substring rest n (string-len rest)))
                                      (fol-admit name v (list-get w 1) (substring rest 0 n))))))
