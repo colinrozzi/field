@@ -4,8 +4,9 @@
 ; listens on addr (loopback; the gate stays the only way in from outside), frames each
 ; connection's bytes into whole requests in the line protocol, and passes each to the node with
 ; msg-request, writing back the reply. It parses nothing else: every check is the node's (lux 1).
-;   sub <after> <prefixes>  asks the node for a forwarder ("forwarder ..."), and once that reports
-;                           "start ready" here, hands it the connection (tcp-transfer)
+;   sub <after> <prefixes>  asks the node for a forwarder ("forwarder ..."); once the node says it
+;                           is "ready", hands it the connection (tcp-transfer) and tells the node
+;                           "handed", and the node sends the forwarder its sub
 ;   watch                   the door subscribes itself once; each "seen <id>" goes to every
 ;                           watching connection as an unasked "ok 64\n<id>"
 ; Bounds (lux): a connection whose unanswered bytes exceed MAX-REQUEST (MAX-BLOB + 200 for a
@@ -126,21 +127,24 @@
     (let (w (split-from m b-space 0 (list)))
         (if (and (= (length w) 2) (string=? (list-get w 0) "seen"))
           (tell-watchers (map-keys WATCH) (reply "ok" (list-get w 1)))
-          ; "start ready <forwarder> <token>": hand it its connection, then tell it what to send
-          (if (and (= (length w) 4) (string=? (list-get w 0) "start") (string=? (list-get w 1) "ready"))
-            (match (map-get PEND (list-get w 2))
+          ; "ready <forwarder> <token>" from the node (its spawner, the only actor whose messages a
+          ; door takes on server3): hand the forwarder its connection, then tell the node, which
+          ; sends the forwarder its sub. The door never messages a forwarder: they are siblings,
+          ; and a per-service manifest's senders lets an actor take messages only from its own
+          ; spawner and children (0281)
+          (if (and (= (length w) 3) (string=? (list-get w 0) "ready"))
+            (match (map-get PEND (list-get w 1))
               ((none) "ignored")
               ((some p)
-                (if (not (string=? (list-get w 3) (list-get p 1))) "ignored: wrong token"
+                (if (not (string=? (list-get w 2) (list-get p 1))) "ignored: wrong token"
                   (begin
-                    (map-delete! PEND (list-get w 2))
-                    (match (tcp-transfer (list-get p 0) (list-get w 2))
+                    (map-delete! PEND (list-get w 1))
+                    (match (tcp-transfer (list-get p 0) (list-get w 1))
                       ((err x) (close-conn (list-get p 0)))
                       ((ok x)
                         (begin
                           (map-delete! BUF (list-get p 0)) (map-delete! HANDED (list-get p 0))
-                          (msg-send (list-get w 2) (string-append "sub " (vector-ref D 0) " " (list-get p 1) " "
-                                                                  (list-get p 2) " " (list-get p 3)))
+                          (msg-send (vector-ref D 0) (string-append "handed " (list-get w 1) " " (list-get w 2)))
                           "handed")))))))
             "ignored"))))))
 

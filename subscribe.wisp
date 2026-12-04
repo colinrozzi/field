@@ -34,6 +34,9 @@
   (define SUBS (hash-map))
   (define PEND (hash-map))
   (define FWDS (hash-map))
+  ; forwarders' subscriptions, for the sub the node sends once the door has handed it the
+  ; connection: actor -> (list after prefixes)
+  (define ARGS (hash-map))
 
   (define b-comma (string-ref "," 0))
   (define b-space (string-ref " " 0))
@@ -119,7 +122,7 @@
   (define manifest (lambda (token)
     (string-append
       "name = \"field-forwarder\"\nversion = \"0.1.0\"\npackage = \"built-in\"\n"
-      "initial_state = \"start forwarder.wisp\\nreport " (vector-ref EN 8) " " token "\"\n"
+      "initial_state = \"start forwarder.wisp\\nreport " (self) " " token "\"\n"
       "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" (vector-ref EN 2) "\"]\n"
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
@@ -154,6 +157,7 @@
                             (match r
                               ((err e) (err-reply "can't start a forwarder"))
                               ((ok a) (begin (map-set! PEND a (now-s)) (map-set! FWDS a token)
+                                             (map-set! ARGS a (list (list-get w 1) (list-get w 2)))
                                              (ok-reply (string-append a " " token)))))))))))))))))))
 
   ; subscribe <actor> <after|-> <prefixes|->: a pending forwarder's subscription takes its slot
@@ -182,9 +186,30 @@
         (match (msg-send (car as) m) ((ok x) 0) ((err e) (begin (map-delete! SUBS (car as)) 0)))
         (notify (cdr as) m)))))
 
-  ; "closed <actor> <token> <at|-> <why>" from a forwarder that is done
+  ; Messages go between parent and child only: on server3 a service's message-server allows its
+  ; children and nobody else (senders), and the door and forwarders are siblings (0281). So:
+  ;   "start ready <fwd> <token>"  a forwarder's start report, to the node: tell the door
+  ;                                "ready <fwd> <token>", and the door hands it the connection
+  ;   "handed <fwd> <token>"       from the door (with the token from "ready", lux: on a daemon
+  ;                                with no senders rule anyone could send it): send the forwarder
+  ;                                "sub <node> <token> <after> <prefixes>"
+  ;   "closed <fwd> <token> <at|-> <why>"  a forwarder that is done
   (define field-sub-message (lambda (e)
     (let (w (split-from (bytes->string (car e)) b-space 0 (list)))
+      (if (and (= (length w) 4) (string=? (list-get w 0) "start") (string=? (list-get w 1) "ready"))
+        (match (map-get FWDS (list-get w 2))
+          ((none) "ignored: not a forwarder")
+          ((some tok) (if (not (string=? tok (list-get w 3))) "ignored: wrong token"
+                        (begin (msg-send (vector-ref EN 8) (string-append "ready " (list-get w 2) " " tok)) "ready"))))
+      (if (and (= (length w) 3) (string=? (list-get w 0) "handed"))
+        (let (a (list-get w 1))
+          (match (map-get ARGS a)
+            ((none) "ignored: not a forwarder")
+            ((some ap) (match (map-get FWDS a)
+              ((none) "ignored")
+              ((some tok) (if (not (string=? tok (list-get w 2))) "ignored: wrong token" (begin (map-delete! ARGS a)
+                                 (msg-send a (string-append "sub " (self) " " tok " " (list-get ap 0) " " (list-get ap 1)))
+                                 "handed")))))))
       (if (and (= (length w) 5) (string=? (list-get w 0) "closed"))
         (let (a (list-get w 1))
           (match (map-get FWDS a)
@@ -193,11 +218,11 @@
               (if (not (string=? tok (list-get w 2))) "ignored: wrong token"
                 (let (at (list-get w 3)) (let (why (list-get w 4))
                   (begin
-                    (map-delete! FWDS a) (map-delete! SUBS a) (map-delete! PEND a) (kill-actor a)
+                    (map-delete! FWDS a) (map-delete! SUBS a) (map-delete! PEND a) (map-delete! ARGS a) (kill-actor a)
                     (log-line (if (or (string=? at "-") (and (= (string-len at) 64) (= (hex? at 0) 1))) at "?")
                               (if (or (string=? why "timeout") (string=? why "closed")) why "error"))
                     "closed")))))))
-        "ignored"))))
+        "ignored"))))))
 
   ; (field-sub-tick name): kill forwarders that haven't subscribed within PENDING-S
   (define field-sub-tick (lambda (name)
@@ -207,7 +232,7 @@
       (begin
         (match (map-get PEND (car as))
           ((some p) (if (< PENDING-S (- t p))
-                      (begin (map-delete! PEND (car as)) (map-delete! FWDS (car as)) (kill-actor (car as)) (log-line "-" "start") 0) 0))
+                      (begin (map-delete! PEND (car as)) (map-delete! FWDS (car as)) (map-delete! ARGS (car as)) (kill-actor (car as)) (log-line "-" "start") 0) 0))
           ((none) 0))
         (sweep (cdr as) t)))))
 )
