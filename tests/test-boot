@@ -31,6 +31,12 @@ package = "built-in"
 initial_state = "start serve-$1.wisp\\nreport $BA"
 # the runtime capability, which a manifest gets only by an explicit policy (0281): the 'children'
 # scope (theater#272, wisp v0.1.55), spawn and stop or kill only the actors it spawned, never mutate
+# node.toml's file policy too, as server3 has one: its own files. A child's file policy is the
+# parent's list intersected with its own, by path as each sees it, so the children's own files
+# (/door.wisp, /door.conf, /forwarder.wisp, in their own roots) must be in the node's list too
+[permission_policy.file_system]
+type = "restrict"
+config = { read = true, write = true, allowed_paths = ["/door.wisp", "/door.conf", "/forwarder.wisp", "/vendor/field/paths.wisp", "/vendor/field/subscribe.wisp", "/vendor/field/server.wisp", "/vendor/field/store.wisp", "/vendor/field/idmodel.wisp", "/vendor/field/door.wisp", "/vendor/field/forwarder.wisp", "/serve-$1.wisp", "/out-$1", "/$1", "/$1-door", "/$1-forwarder"], write_paths = ["/out-$1", "/$1", "/$1-door", "/$1-forwarder"], execute = false }
 [permission_policy.runtime]
 type = "restrict"
 [permission_policy.runtime.config]

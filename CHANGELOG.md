@@ -10,6 +10,16 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.8 — 2026-12-04
+
+From release-0.1: v0.1.7 plus file policies for the door and forwarders (0281). A child's file
+policy is its parent's list intersected with its own, by path as each sees it, so under server3's
+node.toml (which lists only the node's files) the door couldn't read door.wisp: it inherited a list
+naming none of its own files. Each now declares its own, read only: the door door.wisp and
+door.conf, a forwarder forwarder.wisp. The node's manifest must list those three paths as well
+(/door.wisp, /door.conf, /forwarder.wisp; in the node's own root they name nothing). tests/test-boot
+runs with node.toml's file policy too.
+
 ## v0.1.7 — 2026-12-04
 
 From release-0.1: v0.1.6 plus server3's start file and the desktop's peer (0281, server3 half).
