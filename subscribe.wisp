@@ -14,17 +14,19 @@
 ; writes to its subscriber (forwarder.wisp says what), so nothing a subscriber does can make the
 ; node wait. private/ never goes out: the forwarder reads only what pull serves.
 ;
-; Bounds (lux): at most MAX-SUBS forwarders, pending ones included; a pending one that hasn't
+; Forwarders are ended with kill-actor: stop-actor holds its caller about 5 s (a graceful stop
+; timing out), which held the node up each time a subscriber left; kill-actor returns at once.
+; Bounds (lux): at most 64 forwarders ((field-subscribe-max n) to change it), pending ones included; a pending one that hasn't
 ; reported in PENDING-S is stopped and its connection closed; one sub per connection (bytes after
 ; it are dropped). The forwarder's manifest grants only tcp (the node's address alone), messages,
 ; a timer, and a directory holding only forwarder.wisp, whose sha256 is checked against this
 ; field's before every spawn. Each forwarder that stops leaves one line in field/sub.log:
 ;   <s> sub <peer> closed at <seen id|-> : <timeout|closed|error|start>
 (module subscribe
-  (provide field-subscribe-enable field-sub-request field-sub-message field-sub-notify field-sub-tick field-sub-count)
+  (provide field-subscribe-enable field-subscribe-max field-sub-request field-sub-message field-sub-notify field-sub-tick field-sub-count)
   (require paths "./paths.wisp")
 
-  (define MAX-SUBS 64)
+  (define MAX (vector 64))   ; forwarders, pending ones included (lux); field-subscribe-max sets it
   (define MAX-PREFIXES 16)
   (define PENDING-S 5)
 
@@ -49,6 +51,7 @@
   (define now-s (lambda () (s32 (/ (now) 1000u64))))
   (define now-ms (lambda () (num->str (now-s))))   ; seconds: u64->string isn't bound in a module
 
+  (define field-subscribe-max (lambda (n) (begin (vector-set! MAX 0 n) n)))
   (define field-sub-count (lambda () (+ (length (map-keys LIVE)) (length (map-keys PEND)))))
 
   ; a prefix: 1 to 128 of a-z 0-9 / . _ -
@@ -125,7 +128,7 @@
           (if (< MAX-PREFIXES (length ps)) (err "sub takes at most 16 prefixes")
             (if (= (prefixes-ok? ps) 0) (err "a prefix is 1 to 128 of a-z 0-9 / . _ -")
               (if (= (after-ok? (list-get w 1)) 0) (err "unknown cursor")
-                (if (<= MAX-SUBS (field-sub-count)) (err "too many subscriptions")
+                (if (<= (vector-ref MAX 0) (field-sub-count)) (err "too many subscriptions")
                   (begin
                     (code-ok)
                     (vector-set! EN 7 (+ (vector-ref EN 7) 1))
@@ -143,7 +146,7 @@
 
   (define drop-pending (lambda (a why)
     (match (map-get PEND a)
-      ((some p) (begin (map-delete! PEND a) (tcp-close (list-get p 0)) (stop-actor a)
+      ((some p) (begin (map-delete! PEND a) (tcp-close (list-get p 0)) (kill-actor a)
                        (log-line (list-get p 5) "-" why) why))
       ((none) "none"))))
 
@@ -160,7 +163,7 @@
                   (begin
                     (map-delete! PEND a)
                     (match (tcp-transfer (list-get p 0) a)
-                      ((err x) (begin (tcp-close (list-get p 0)) (stop-actor a) (log-line (list-get p 5) "-" "start") "transfer failed"))
+                      ((err x) (begin (tcp-close (list-get p 0)) (kill-actor a) (log-line (list-get p 5) "-" "start") "transfer failed"))
                       ((ok x)
                         (begin
                           (map-set! LIVE a (list (list-get p 1) (list-get p 5)))
@@ -180,7 +183,7 @@
                       (if (not (string=? (list-get w 2) (list-get l 0))) "ignored: wrong token"
                         (let (at (list-get w 3)) (let (why (list-get w 4))
                           (begin
-                            (map-delete! LIVE a) (stop-actor a)
+                            (map-delete! LIVE a) (kill-actor a)
                             (log-line (list-get l 1)
                                       (if (or (string=? at "-") (and (= (string-len at) 64) (= (hex? at 0) 1))) at "?")
                                       (if (or (string=? why "timeout") (string=? why "closed")) why "error"))

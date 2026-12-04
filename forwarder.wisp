@@ -45,8 +45,9 @@
 (define has-sub (lambda (s pat i)
   (if (< (string-len s) (+ i (string-len pat))) 0
     (if (string=? (substring s i (+ i (string-len pat))) pat) 1 (has-sub s pat (+ i 1))))))
-(define wanted? (lambda (scope ps)
-  (if (null? ps) 1 (if (= (has-prefix scope (car ps)) 1) 1 (wanted? scope (cdr ps))))))
+(define any-prefix (lambda (scope ps)
+  (if (null? ps) 0 (if (= (has-prefix scope (car ps)) 1) 1 (any-prefix scope (cdr ps))))))
+(define wanted? (lambda (scope ps) (if (null? ps) 1 (any-prefix scope ps))))
 
 ; stop for good: tell the node (which stops this actor) and close both connections
 (define finish (lambda (why)
@@ -152,9 +153,18 @@
           (vector-set! S 4 (if (string=? (list-get w 4) "-") "" (list-get w 4)))
           (vector-set! S 5 (if (string=? (list-get w 5) "-") (list) (split-from (list-get w 5) b-comma 0 (list))))
           (vector-set! S 6 1)
+          (set-interval "keep" KEEP-MS)
           (let (a (write "ok 0\n"))
             (if (not (string=? a "")) (finish a) (pump)))))))))
 
+; every KEEP-MS, the last `at` again: a subscriber that has gone is found by the write failing,
+; even when nothing is admitted (on-close doesn't come for a transferred connection, 12-03)
+(define KEEP-MS 15000)
+(define keep (lambda ()
+  (if (not (= (vector-ref S 6) 1)) "busy"
+    (let (a (write (string-append "at " (if (string=? (vector-ref S 4) "") "-" (vector-ref S 4)) "\n")))
+      (if (string=? a "") "kept" (finish a))))))
+(define on-tick (lambda (name) (if (string=? name "keep") (keep) "other")))
 (define on-connection (lambda (cid) (begin (vector-set! S 0 cid) "connection")))
 (define on-message (lambda (e)
   (let (m (bytes->string (car e)))
