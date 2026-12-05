@@ -448,7 +448,7 @@
   ; ── the node as a package (0290, wisp #168) ───────────────────────────
   ; (field-package-serve store addr package src): as field-node-serve, for a node started from a
   ; package (node.wisp): its door and forwarders run the same package's door.wisp and forwarder.wisp
-  ; (under src), from inline manifests, with no filesystem and no signing key; the door gets its
+  ; (under src; - for the package's root), from inline manifests, with no filesystem and no signing key; the door gets its
   ; node and address as start args, not door.conf. Nothing is written but the store.
   (define field-package-serve (lambda (store addr pkg src)
     (begin
@@ -462,7 +462,7 @@
           (let (token (substring (hmac-sha256 b "field-door") 0 32))
             (match (spawn-actor (string-append "inline:"
                      "name = \"field-door\"\nversion = \"0.1.0\"\npackage = \"" pkg "\"\n"
-                     "initial_state = \"start " src "/door.wisp\\nreport " (self) " " token
+                     "initial_state = \"start " (if (string=? src "-") "" (string-append src "/")) "door.wisp\\nreport " (self) " " token
                        "\\narg node " (self) "\\narg addr " addr "\"\n"
                      "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" addr "\"]\nmax_connections = " (num->str DOOR-CONNS) "\n"
                      "[[handler]]\ntype = \"message-server\"\n"

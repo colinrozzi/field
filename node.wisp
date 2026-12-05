@@ -6,7 +6,8 @@
 ;   arg store <name>           the store's name, and the key it signs seen events with
 ;   arg listen <host:port>     the door's address (loopback)
 ;   arg package <ref>          this package (a path or URL), which its door and forwarders run too
-;   arg src <dir>              the field's directory inside the package (door.wisp, forwarder.wisp)
+;   arg src <dir|->            the field's directory inside the package (door.wisp, forwarder.wisp);
+;                              - for its root (a start path may have no '.' part)
 ; Its door and forwarders are spawned from inline manifests (no files written), each with no
 ; filesystem and no signing key (field-package-serve, server.wisp).
 (require server "./server.wisp")

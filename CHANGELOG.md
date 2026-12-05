@@ -14,6 +14,14 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
 On main only, not in any release yet (release-0.1 has v0.1.4 to v0.1.9):
 
+**The node as a package** (0290, wisp v0.1.56). `node.wisp` is a package's start file: the Wisp
+actor with the field's core built into its wasm, started from one manifest whose initial_state
+gives `arg store`, `arg listen`, `arg package` and `arg src` (`-` for the package's root).
+`field-package-serve` spawns the door and forwarders from inline manifests naming the same package,
+with no filesystem and no signing key; the door takes its node and address as start args instead of
+door.conf. File mode (`field-node-serve`) is unchanged. tests/test-package (FIELD_PACKAGE, a built
+package; skipped without one): head, an admit, a sub's stored and live events.
+
 **The node checks validity only** (0276 part 10, colin 12-03): admit no longer reads the rules.
 It checks the id (sha256 of the text), the signature, format and size (MAX-BODY), and that the
 parents are held; private/ is still never served. Who may make a step is the readers' business:

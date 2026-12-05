@@ -144,7 +144,7 @@
   (define package-manifest (lambda (token)
     (string-append
       "name = \"field-forwarder\"\nversion = \"0.1.0\"\npackage = \"" (vector-ref EN 9) "\"\n"
-      "initial_state = \"start " (vector-ref EN 10) "/forwarder.wisp\\nreport " (self) " " token "\"\n"
+      "initial_state = \"start " (if (string=? (vector-ref EN 10) "-") "" (string-append (vector-ref EN 10) "/")) "forwarder.wisp\\nreport " (self) " " token "\"\n"
       "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" (vector-ref EN 2) "\"]\n"
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
