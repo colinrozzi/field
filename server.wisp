@@ -453,7 +453,12 @@
     (let (m (bytes->string (car e)))
       (if (string=? m (string-append "start ready " (vector-ref DOOR 0) " " (vector-ref DOOR 1)))
         "door started"
-        (field-sub-message e)))))
+        ; the door didn't start (it couldn't link, say): said in the node's firings, and nothing
+        ; listens on the address, so a deploy's check of it fails
+        (let (f (string-append "start failed " (vector-ref DOOR 0) " "))
+          (if (and (> (string-len m) (string-len f)) (string=? (substring m 0 (string-len f)) f))
+            (string-append "the door failed to start: " m)
+            (field-sub-message e)))))))
 
   ; (field-serve store listen-addr): recover, then listen (the node on TCP itself, as before 0275
   ; stage 2; field-node-serve puts a door in front instead).

@@ -133,10 +133,15 @@
           (vector-set! S 8 (list-get w 4))
           (vector-set! S 6 1)
           (ask (string-append "subscribe " (self) " " (list-get w 3) " " (list-get w 4) "\n"))
-          (link (list-get w 1))   ; ends with the node (Theater doesn't stop a parent's children; lux, 0281)
-          (set-interval "keep" KEEP-MS)
-          (let (a (write "ok 0\n"))
-            (if (not (string=? a "")) (finish a) (pump)))))))))
+          ; ends with the node (Theater doesn't stop a parent's children; lux, 0281); a link needs the
+          ; lifecycle gate, and a forwarder that can't have one doesn't serve (server3, 12-05)
+          (match (link (list-get w 1))
+            ((err e) (finish "can't link to the node"))
+            ((ok v)
+              (begin
+                (set-interval "keep" KEEP-MS)
+                (let (a (write "ok 0\n"))
+                  (if (not (string=? a "")) (finish a) (pump))))))))))))
 
 ; every KEEP-MS, the last `at` again: a subscriber that has gone is found by the write failing,
 ; even when nothing is admitted (on-close doesn't come for a transferred connection, 12-03)
