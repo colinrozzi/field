@@ -153,4 +153,6 @@
 ; could send first (lux); then listen
 (let (w (split-from (match (fs-read-text "door.conf") ((ok t) t) ((err e) "")) b-space 0 (list)))
   (if (< (length w) 2) "no door.conf"
-    (begin (vector-set! D 0 (list-get w 0)) (vector-set! D 1 (list-get w 1)) (tcp-listen (list-get w 1)))))
+    ; linked to the node, the door ends when it does: Theater doesn't stop a parent's children, and a
+    ; door left from before a node restart would hold the address its successor needs (lux, 0281)
+    (begin (vector-set! D 0 (list-get w 0)) (vector-set! D 1 (list-get w 1)) (link (list-get w 0)) (tcp-listen (list-get w 1)))))

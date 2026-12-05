@@ -133,6 +133,7 @@
           (vector-set! S 8 (list-get w 4))
           (vector-set! S 6 1)
           (ask (string-append "subscribe " (self) " " (list-get w 3) " " (list-get w 4) "\n"))
+          (link (list-get w 1))   ; ends with the node (Theater doesn't stop a parent's children; lux, 0281)
           (set-interval "keep" KEEP-MS)
           (let (a (write "ok 0\n"))
             (if (not (string=? a "")) (finish a) (pump)))))))))

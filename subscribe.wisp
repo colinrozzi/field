@@ -123,9 +123,13 @@
     (string-append
       "name = \"field-forwarder\"\nversion = \"0.1.0\"\npackage = \"built-in\"\n"
       "initial_state = \"start forwarder.wisp\\nreport " (self) " " token "\"\n"
+      ; its own file policy: read its code, nothing else (the inherited list names the node's files)
+      "[permission_policy.file_system]\ntype = \"restrict\"\n"
+      "config = { read = true, write = false, allowed_paths = [\"/forwarder.wisp\"], write_paths = [], execute = false }\n"
       "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" (vector-ref EN 2) "\"]\n"
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
+      "[[handler]]\ntype = \"lifecycle\"\n"
       "[[handler]]\ntype = \"filesystem\"\npath = \"" (vector-ref EN 5) "\"\n")))
   (define field-sub-manifest (lambda (token) (manifest token)))
   (define new-token (lambda ()
