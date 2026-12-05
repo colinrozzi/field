@@ -10,11 +10,82 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## Unreleased
+## Unreleased (main)
 
-**The door and forwarders link to the node** (0281, lux; v0.1.6 on release-0.1): lifecycle `link`,
-so they end when it does. Theater doesn't stop a parent's children, and a door left from before a
-node restart would hold the address its successor's door needs. tests/test-restart.
+On main only, not in any release yet (release-0.1 has v0.1.4 to v0.1.9):
+
+**The node checks validity only** (0276 part 10, colin 12-03): admit no longer reads the rules.
+It checks the id (sha256 of the text), the signature, format and size (MAX-BODY), and that the
+parents are held; private/ is still never served. Who may make a step is the readers' business:
+each of lux's list (C1–C9) checks keys itself. field/rules stays as a key list (registrars,
+protected names, lib/pr's approvers). An event the rules used to refuse is now stored; field/ids
+still ignores what idmodel doesn't allow. test-admission and test-guards follow (the guards are
+the signature, the id, the body size, missing parents, and protected names in field/ids);
+test-peer's refusal is now a missing parent.
+
+## v0.1.9 — 2026-12-04
+
+From release-0.1: v0.1.8 plus a fallback (0281). A peer-follow whose remote refuses sub (a node
+without one: field-serve, or older) pulls instead (peer-pull, each tick) for 5 minutes, then tries
+sub again. The desktop on v0.1.8 followed server3 by sub while server3 still ran field-serve, which
+refused it, and server3 -> desktop stalled (00:36); with this a peer may move to subscriptions
+before the node it follows.
+
+## v0.1.8 — 2026-12-04
+
+From release-0.1: v0.1.7 plus file policies for the door and forwarders (0281). A child's file
+policy is its parent's list intersected with its own, by path as each sees it, so under server3's
+node.toml (which lists only the node's files) the door couldn't read door.wisp: it inherited a list
+naming none of its own files. Each now declares its own, read only: the door door.wisp and
+door.conf, a forwarder forwarder.wisp. The node's manifest must list those three paths as well
+(/door.wisp, /door.conf, /forwarder.wisp; in the node's own root they name nothing). tests/test-boot
+runs with node.toml's file policy too.
+
+## v0.1.7 — 2026-12-04
+
+From release-0.1: v0.1.6 plus server3's start file and the desktop's peer (0281, server3 half).
+server3's node serves through its door (server3/serve-field.wisp: field-node-serve), and the desktop
+follows server3 by subscription too, so both directions are subscriptions through the gate. A node
+under a per-service manifest needs message-server `senders = ["children"]` and the runtime
+'children' scope (`[permission_policy.runtime] config = { inspect = false, mutate = false,
+children = true }`, theater#272, wisp v0.1.55); tests/test-boot runs under exactly that, and
+checks the node kills a forwarder whose subscriber left. **Needs wisp v0.1.55 (`WISP`):** the
+modules alone would run on v0.1.53, but server3's start file now spawns through the children scope,
+and the runtime gate reads WISP, so a daemon older than v0.1.55 never gets this release (lux).
+
+## v0.1.6 — 2026-12-03
+
+From release-0.1: v0.1.5 plus links (0281, lux). The door and each forwarder link to the node
+(lifecycle `link`), so they end when it does: Theater doesn't stop a parent's children, and a door
+left from before a node restart would hold the address its successor's door needs, leaving the node
+unreachable. Their manifests gain the lifecycle handler. tests/test-restart: the node stopped, its
+door and forwarder are gone and the address free; a new node there answers head.
+
+## v0.1.5 — 2026-12-03
+
+From release-0.1: v0.1.4 plus the desktop's start files (0281). The desktop's node serves through
+its door (desktop/serve-field.wisp: field-node-serve; this daemon's services have full grants),
+and server3-push follows by subscription on our own door (desktop/serve-peer.wisp: peer-follow),
+admitting through the gate. server3's start files are unchanged: its node keeps field-serve, and
+"server3" still pulls on a watch, until Theater's children-only runtime scope lets server3's node
+spawn. Every peer cursor carries over (the same seen ids).
+
+## v0.1.4 — 2026-12-03
+
+v0.1.3 plus one fix, from release-0.1 (it has none of main's later changes: the node still
+checks the rules, 0276 part 10 waits).
+
+**Door and forwarders: parent-child messages only** (0281). Under a per-service manifest a
+service's message-server takes messages only from its spawner (and its children if `senders`
+says `children`), and the door and the forwarders are siblings. So a forwarder reports its start
+to the node, the node tells the door `ready`, the door hands the connection on and tells the node
+`handed`, and the node sends the forwarder its `sub`; the door never messages a forwarder. A node
+serving under a manifest needs message-server `senders = ["children"]`, and the runtime capability
+to spawn (a `[permission_policy.runtime]` grant; Theater's children-only scope, coming, is the
+narrow one). tests/test-boot runs the node under server3's node.toml grants. **v0.1.3 doesn't work
+under per-service manifests; use v0.1.4.**
+
+## v0.1.3 — 2026-12-03 (don't use under per-service manifests: see v0.1.4)
 
 **Door and forwarders: parent-child messages only** (0281). Under a per-service manifest a
 service's message-server takes messages only from its spawner (and its children if `senders`
@@ -42,15 +113,6 @@ a request can't stop one (theater#269).
 - A start file moving to it defines on-request (field-request), on-message (field-node-message)
   and on-tick (field-tick) and drops on-connection, on-data and on-close. `field-serve` (the node
   on TCP itself) is unchanged, without sub; CI runs every suite both ways (`FIELD_SERVE`).
-
-**The node checks validity only** (0276 part 10, colin 12-03): admit no longer reads the rules.
-It checks the id (sha256 of the text), the signature, format and size (MAX-BODY), and that the
-parents are held; private/ is still never served. Who may make a step is the readers' business:
-each of lux's list (C1–C9) checks keys itself. field/rules stays as a key list (registrars,
-protected names, lib/pr's approvers). An event the rules used to refuse is now stored; field/ids
-still ignores what idmodel doesn't allow. test-admission and test-guards follow (the guards are
-the signature, the id, the body size, missing parents, and protected names in field/ids);
-test-peer's refusal is now a missing parent.
 
 **Readers check keys themselves** (0276 C7–C9, before the node stops checking rules)
 - **groupmodel** (C7): a group event counts only when its author is a key of its `from`: a

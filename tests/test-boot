@@ -6,7 +6,7 @@
 #   - a sub gets a forwarder whose frames arrive (every message is parent-child: the door and the
 #     forwarders, siblings, never message each other)
 # and with today's senders = [] (no child may message the node), the door can't reach the node.
-#   tests/test-boot   (THEATER_REPL: v0.1.53+)
+#   tests/test-boot   (THEATER_REPL: v0.1.55+, for the runtime children scope)
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
 free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
@@ -29,13 +29,20 @@ name = "node"
 version = "0.1.0"
 package = "built-in"
 initial_state = "start serve-$1.wisp\\nreport $BA"
-# the runtime capability (spawn), which a manifest gets only by an explicit policy (0281); mutate is
-# every actor's until Theater's children-only scope lands (lux, tova 12-03), then this narrows to it
+# the runtime capability, which a manifest gets only by an explicit policy (0281): the 'children'
+# scope (theater#272, wisp v0.1.55), spawn and stop or kill only the actors it spawned, never mutate
+# node.toml's file policy too, as server3 has one: its own files. A child's file policy is the
+# parent's list intersected with its own, by path as each sees it, so the children's own files
+# (/door.wisp, /door.conf, /forwarder.wisp, in their own roots) must be in the node's list too
+[permission_policy.file_system]
+type = "restrict"
+config = { read = true, write = true, allowed_paths = ["/door.wisp", "/door.conf", "/forwarder.wisp", "/vendor/field/paths.wisp", "/vendor/field/subscribe.wisp", "/vendor/field/server.wisp", "/vendor/field/store.wisp", "/vendor/field/idmodel.wisp", "/vendor/field/door.wisp", "/vendor/field/forwarder.wisp", "/serve-$1.wisp", "/out-$1", "/$1", "/$1-door", "/$1-forwarder"], write_paths = ["/out-$1", "/$1", "/$1-door", "/$1-forwarder"], execute = false }
 [permission_policy.runtime]
 type = "restrict"
 [permission_policy.runtime.config]
 inspect = false
-mutate = true
+mutate = false
+children = true
 [[handler]]
 type = "assembler"
 [[handler]]
@@ -120,6 +127,15 @@ time.sleep(2)
 try: buf += s.recv(65536)
 except Exception: pass
 check("a live admit reaches the subscriber", b.encode() in buf, buf[-120:])
+# the subscriber leaves: its forwarder's next write fails, it tells the node, and the node kills it,
+# which the runtime 'children' scope allows only because the node spawned it
+def forwarders(): return subprocess.run([tr, "-p", port, "list"], capture_output=True, text=True).stdout.count(" field-forwarder ")
+before = forwarders()
+s.close()
+admit(nc, "x/wake", "the write that finds the subscriber gone")
+end = time.time() + 20
+while time.time() < end and forwarders() >= before: time.sleep(0.5)
+check("the subscriber gone, the node kills its forwarder (children scope)", forwarders() < before, f"{before} -> {forwarders()}")
 r = req(ne, b"head\n")
 check("under senders [] (today's node.toml): the door can't reach the node", not r.startswith(b"ok "), r)
 sys.exit(1 if bad else 0)

@@ -407,6 +407,10 @@
     (string-append
       "name = \"field-door\"\nversion = \"0.1.0\"\npackage = \"built-in\"\n"
       "initial_state = \"start door.wisp\\nreport " (self) " " token "\"\n"
+      ; its own file policy: under a node whose manifest restricts paths, the inherited list names
+      ; the node's files, none of the door's own (0281)
+      "[permission_policy.file_system]\ntype = \"restrict\"\n"
+      "config = { read = true, write = false, allowed_paths = [\"/door.wisp\", \"/door.conf\"], write_paths = [], execute = false }\n"
       "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" addr "\"]\nmax_connections = " (num->str DOOR-CONNS) "\n"
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
