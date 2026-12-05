@@ -415,6 +415,8 @@
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
       "[[handler]]\ntype = \"lifecycle\"\n"
+      ; no signing key: a child without the block keeps its spawner's grant, the node's (lux)
+      "[[handler]]\ntype = \"wisp-crypto\"\nkeys = []\n"
       "[[handler]]\ntype = \"filesystem\"\npath = \"" root "/" (field-dir) "-door\"\n")))
   (define field-door-manifest (lambda (root token addr) (door-manifest root token addr)))
   (define field-node-serve (lambda (store addr root fdir)
