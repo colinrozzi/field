@@ -153,7 +153,8 @@
       "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" (vector-ref EN 2) "\"]\n"
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
-      "[[handler]]\ntype = \"lifecycle\"\n")))
+      "[[handler]]\ntype = \"lifecycle\"\n"
+      "[[handler]]\ntype = \"wisp-crypto\"\nkeys = []\n")))
   (define field-sub-manifest (lambda (token) (if (string=? (vector-ref EN 9) "") (manifest token) (package-manifest token))))
   ; spawn a forwarder -> spawn-actor's result: from an inline manifest in package mode; in file mode
   ; from a manifest file, deleted once spawned, after checking the code it runs (lux)
