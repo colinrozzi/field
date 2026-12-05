@@ -10,6 +10,24 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.11 — 2026-12-05
+
+From release-0.1: v0.1.10 plus a door that can't link doesn't start (the 12-05 server3 outage). A
+link needs the lifecycle gate (`[[handler]] type = "lifecycle"` with `monitor = true`), and a child
+keeps its spawner's: server3's node.toml had `monitor = false`, so every `(link node)` since v0.1.6
+was refused, silently. A service restart then left the old door holding 127.0.0.1:7800, answering
+"the node is unreachable" (wisp gate.rs registers none of lifecycle's functions with the gate
+closed). Now:
+- the door checks its link and, refused, doesn't start; the node says so in its firings ("the door
+  failed to start: … its manifest needs lifecycle monitor = true"), and nothing listens on the
+  address, so a deploy's check fails
+- a forwarder that can't link finishes instead of serving
+- the door retries its listen every second until it binds, for the moment between a restart's
+  new door and the old one's link stopping it
+**A node's manifest needs lifecycle `monitor = true`** (server3's node.toml, experiment). tests/test-boot
+runs under it: the node stopped, its door ends and the address frees, and a new node serves; with
+`monitor = false` the node reports its door's failure and nothing listens.
+
 ## v0.1.10 — 2026-12-05
 
 From release-0.1: v0.1.9 plus no signing key for the door and forwarders (lux). Their manifests now
