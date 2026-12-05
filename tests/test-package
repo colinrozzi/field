@@ -7,8 +7,9 @@
 #   - the door answers head; an admit through it is stored
 #   - a sub gets the stored event, then a live one (a forwarder from an inline manifest)
 #   FIELD_PACKAGE=<a field-node.wasm built from this checkout's node, server, store, subscribe, door,
-#   forwarder, paths and idmodel, at the package root> tests/test-package   (skips without it)
-#   Build one with wisp's bundler: cargo run --example bundle -- OUT ROOT node.wisp server.wisp ...
+#   forwarder, paths and idmodel, under field/ in the package> tests/test-package   (skips without it)
+#   Build one with wisp's bundler, from a ROOT holding field/*.wisp:
+#     bundle OUT ROOT field/node.wisp field/server.wisp ...   (THEATER_REPL v0.1.57+: relative requires)
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
 PKG=${FIELD_PACKAGE:-}
@@ -26,7 +27,7 @@ cat > "$T/node.toml" <<M
 name = "field-node"
 version = "0.1.0"
 package = "$PKG"
-initial_state = "start node.wisp\\narg store t\\narg listen 127.0.0.1:$N\\narg package $PKG\\narg src -"
+initial_state = "start field/node.wisp\\narg store t\\narg listen 127.0.0.1:$N\\narg package $PKG\\narg src field"
 [permission_policy.runtime]
 type = "restrict"
 [permission_policy.runtime.config]

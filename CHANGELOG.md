@@ -20,7 +20,8 @@ gives `arg store`, `arg listen`, `arg package` and `arg src` (`-` for the packag
 `field-package-serve` spawns the door and forwarders from inline manifests naming the same package,
 with no filesystem and no signing key; the door takes its node and address as start args instead of
 door.conf. Both carry `wisp-crypto` `keys = []` (see v0.1.10). File mode (`field-node-serve`) is unchanged. tests/test-package (FIELD_PACKAGE, a built
-package; skipped without one): head, an admit, a sub's stored and live events.
+package; skipped without one): head, an admit, a sub's stored and live events. Its package keeps the field under field/ (start field/node.wisp, src field), which needs
+wisp v0.1.57's relative requires from a start file (#169).
 
 **The node checks validity only** (0276 part 10, colin 12-03): admit no longer reads the rules.
 It checks the id (sha256 of the text), the signature, format and size (MAX-BODY), and that the
