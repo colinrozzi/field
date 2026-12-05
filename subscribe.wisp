@@ -130,6 +130,8 @@
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
       "[[handler]]\ntype = \"lifecycle\"\n"
+      ; no signing key: a child without the block keeps its spawner's grant, the node's (lux)
+      "[[handler]]\ntype = \"wisp-crypto\"\nkeys = []\n"
       "[[handler]]\ntype = \"filesystem\"\npath = \"" (vector-ref EN 5) "\"\n")))
   (define field-sub-manifest (lambda (token) (manifest token)))
   (define new-token (lambda ()

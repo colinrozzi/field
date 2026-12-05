@@ -10,6 +10,15 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.10 — 2026-12-05
+
+From release-0.1: v0.1.9 plus no signing key for the door and forwarders (lux). Their manifests now
+carry `[[handler]] type = "wisp-crypto"` with `keys = []`. Without the block a spawned child keeps
+its spawner's grant (wisp crypto.rs), and the node's is its store key (server3's node, with no block
+of its own, may use every key its daemon holds), so a bug in the door's request parsing could have
+signed as the node. tests/test-children-keys: under each manifest a probe can neither sign nor make a
+key; with the block removed the same probe signs.
+
 ## v0.1.9 — 2026-12-04
 
 From release-0.1: v0.1.8 plus a fallback (0281). A peer-follow whose remote refuses sub (a node
