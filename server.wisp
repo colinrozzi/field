@@ -42,7 +42,7 @@
 ; still follows from its own cursor, so a lost one costs nothing. Bytes so far wait in field/conn/<cid>, as a request can
 ; arrive in pieces.
 (module server
-  (provide field-connection field-data field-closed field-serve field-tick field-node-serve field-request
+  (provide field-connection field-data field-closed field-serve field-tick field-node-serve field-package-serve field-request
            field-node-message field-subscribe-max field-sub-manifest field-door-manifest)
   (require paths "./paths.wisp")   ; the store's directory (0268): fpath, field-dir
   (require store "./store.wisp")
@@ -445,6 +445,33 @@
                           ((err e) (err "can't start the door"))
                           ((ok a) (begin (vector-set! DOOR 0 a) (vector-set! DOOR 1 token) (vector-set! DOOR 2 addr)
                                          (field-door-set! a) (ok a))))))))))))))))
+  ; ── the node as a package (0290, wisp #168) ───────────────────────────
+  ; (field-package-serve store addr package src): as field-node-serve, for a node started from a
+  ; package (node.wisp): its door and forwarders run the same package's door.wisp and forwarder.wisp
+  ; (under src), from inline manifests, with no filesystem and no signing key; the door gets its
+  ; node and address as start args, not door.conf. Nothing is written but the store.
+  (define field-package-serve (lambda (store addr pkg src)
+    (begin
+      (field-start store)
+      (vector-set! STORE 0 store)
+      (msg-register)
+      (field-subscribe-package addr pkg src)
+      (match (random-bytes 16)
+        ((err e) (err "no randomness"))
+        ((ok b)
+          (let (token (substring (hmac-sha256 b "field-door") 0 32))
+            (match (spawn-actor (string-append "inline:"
+                     "name = \"field-door\"\nversion = \"0.1.0\"\npackage = \"" pkg "\"\n"
+                     "initial_state = \"start " src "/door.wisp\\nreport " (self) " " token
+                       "\\narg node " (self) "\\narg addr " addr "\"\n"
+                     "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" addr "\"]\nmax_connections = " (num->str DOOR-CONNS) "\n"
+                     "[[handler]]\ntype = \"message-server\"\n"
+                     "[[handler]]\ntype = \"timer\"\n"
+                     "[[handler]]\ntype = \"lifecycle\"\n"))
+              ((err e) (err "can't start the door"))
+              ((ok a) (begin (vector-set! DOOR 0 a) (vector-set! DOOR 1 token) (vector-set! DOOR 2 addr)
+                             (field-door-set! a) (ok a))))))))))
+
   ; messages to the node: the door's start report (then it is told where to listen), and
   ; forwarders' "closed" (subscribe.wisp)
   (define field-node-message (lambda (e)

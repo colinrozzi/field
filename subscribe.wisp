@@ -18,7 +18,7 @@
 ; checked before every spawn; its token is random, and no randomness refuses. field/sub.log gets a
 ; line per forwarder that stops: "<s> sub closed at <seen id|-> : <timeout|closed|error|start>".
 (module subscribe
-  (provide field-subscribe-enable field-subscribe-max field-sub-manifest field-sub-subscribe
+  (provide field-subscribe-enable field-subscribe-package field-subscribe-max field-sub-manifest field-sub-subscribe
            field-sub-unsubscribe field-sub-forwarder field-sub-message field-sub-notify field-sub-tick
            field-sub-count field-door-set!)
   (require paths "./paths.wisp")
@@ -28,7 +28,8 @@
   ; 0 enabled, 1 root, 2 the door's listen address, 3 forwarder source, 4 its sha256, 5 the
   ; forwarder's directory (absolute), 6 the manifests' directory (under the store's), 7 spawns,
   ; 8 the door's actor id
-  (define EN (vector 0 "" "" "" "" "" "" 0 ""))
+  ; 9 the package (package mode, 0290: "" in file mode), 10 the field's directory inside it
+  (define EN (vector 0 "" "" "" "" "" "" 0 "" "" ""))
   ; subscribers: actor -> prefixes text; forwarders not yet subscribed: actor -> started-s;
   ; forwarders: actor -> token (for their "closed")
   (define SUBS (hash-map))
@@ -95,6 +96,14 @@
 
   ; (field-subscribe-enable root door-addr field-dir): where the forwarder's code comes from and
   ; goes; field-serve calls it
+  ; (field-subscribe-package addr package src): package mode (0290). The forwarder's code is in the
+  ; package (immutable), so nothing is written or checked; each is spawned from an inline manifest
+  (define field-subscribe-package (lambda (addr pkg src)
+    (begin
+      (vector-set! EN 2 addr) (vector-set! EN 9 pkg) (vector-set! EN 10 src)
+      (set-interval "field-sub" 1000)
+      (vector-set! EN 0 1)
+      (ok "subscribe enabled"))))
   (define field-subscribe-enable (lambda (root addr fdir)
     (match (fs-read-text (string-append fdir "/forwarder.wisp"))
       ((err e) (err (string-append "subscribe: can't read " fdir "/forwarder.wisp")))
@@ -131,7 +140,28 @@
       "[[handler]]\ntype = \"timer\"\n"
       "[[handler]]\ntype = \"lifecycle\"\n"
       "[[handler]]\ntype = \"filesystem\"\npath = \"" (vector-ref EN 5) "\"\n")))
-  (define field-sub-manifest (lambda (token) (manifest token)))
+  ; package mode: the same grants, no filesystem at all (its sources are the package's own)
+  (define package-manifest (lambda (token)
+    (string-append
+      "name = \"field-forwarder\"\nversion = \"0.1.0\"\npackage = \"" (vector-ref EN 9) "\"\n"
+      "initial_state = \"start " (vector-ref EN 10) "/forwarder.wisp\\nreport " (self) " " token "\"\n"
+      "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" (vector-ref EN 2) "\"]\n"
+      "[[handler]]\ntype = \"message-server\"\n"
+      "[[handler]]\ntype = \"timer\"\n"
+      "[[handler]]\ntype = \"lifecycle\"\n")))
+  (define field-sub-manifest (lambda (token) (if (string=? (vector-ref EN 9) "") (manifest token) (package-manifest token))))
+  ; spawn a forwarder -> spawn-actor's result: from an inline manifest in package mode; in file mode
+  ; from a manifest file, deleted once spawned, after checking the code it runs (lux)
+  (define spawn-forwarder (lambda (token)
+    (if (not (string=? (vector-ref EN 9) "")) (spawn-actor (string-append "inline:" (package-manifest token)))
+      (begin
+        (code-ok)
+        (vector-set! EN 7 (+ (vector-ref EN 7) 1))
+        (let (rel (string-append (vector-ref EN 6) "/f" (num->str (vector-ref EN 7)) ".toml"))
+          (begin
+            (fs-write rel (manifest token))
+            (let (r (spawn-actor (string-append (vector-ref EN 1) "/" rel)))
+              (begin (fs-delete rel) r))))))))
   (define new-token (lambda ()
     (match (random-bytes 16)
       ((ok b) (substring (hmac-sha256 b "field-sub") 0 32))
@@ -149,20 +179,11 @@
             (if (<= (vector-ref MAX 0) (field-sub-count)) (err-reply "too many subscriptions")
               (let (token (new-token))
                 (if (string=? token "") (err-reply "no randomness")
-                  (begin
-                    (code-ok)
-                    (vector-set! EN 7 (+ (vector-ref EN 7) 1))
-                    (let (rel (string-append (vector-ref EN 6) "/f" (num->str (vector-ref EN 7)) ".toml"))
-                      (begin
-                        (fs-write rel (manifest token))
-                        (let (r (spawn-actor (string-append (vector-ref EN 1) "/" rel)))
-                          (begin
-                            (fs-delete rel)
-                            (match r
-                              ((err e) (err-reply "can't start a forwarder"))
-                              ((ok a) (begin (map-set! PEND a (now-s)) (map-set! FWDS a token)
-                                             (map-set! ARGS a (list (list-get w 1) (list-get w 2)))
-                                             (ok-reply (string-append a " " token)))))))))))))))))))
+                  (match (spawn-forwarder token)
+                    ((err e) (err-reply "can't start a forwarder"))
+                    ((ok a) (begin (map-set! PEND a (now-s)) (map-set! FWDS a token)
+                                   (map-set! ARGS a (list (list-get w 1) (list-get w 2)))
+                                   (ok-reply (string-append a " " token))))))))))))))
 
   ; subscribe <actor> <after|-> <prefixes|->: a pending forwarder's subscription takes its slot
   (define field-sub-subscribe (lambda (w)
