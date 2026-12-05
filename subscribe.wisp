@@ -139,6 +139,8 @@
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
       "[[handler]]\ntype = \"lifecycle\"\n"
+      ; no signing key: a child without the block keeps its spawner's grant, the node's (lux)
+      "[[handler]]\ntype = \"wisp-crypto\"\nkeys = []\n"
       "[[handler]]\ntype = \"filesystem\"\npath = \"" (vector-ref EN 5) "\"\n")))
   ; package mode: the same grants, no filesystem at all (its sources are the package's own)
   (define package-manifest (lambda (token)
@@ -148,7 +150,8 @@
       "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" (vector-ref EN 2) "\"]\n"
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
-      "[[handler]]\ntype = \"lifecycle\"\n")))
+      "[[handler]]\ntype = \"lifecycle\"\n"
+      "[[handler]]\ntype = \"wisp-crypto\"\nkeys = []\n")))
   (define field-sub-manifest (lambda (token) (if (string=? (vector-ref EN 9) "") (manifest token) (package-manifest token))))
   ; spawn a forwarder -> spawn-actor's result: from an inline manifest in package mode; in file mode
   ; from a manifest file, deleted once spawned, after checking the code it runs (lux)
