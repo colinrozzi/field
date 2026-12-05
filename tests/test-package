@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# tests/test-package — the field node as a package (0290, wisp v0.1.56): the Wisp actor with the
+# field's core built in, started from one manifest whose initial_state gives its args (node.wisp),
+# under server3-like grants: no filesystem but its store, the runtime children scope, senders
+# children, its own signing key only. Its door and forwarders are spawned from inline manifests
+# with no filesystem at all.
+#   - the door answers head; an admit through it is stored
+#   - a sub gets the stored event, then a live one (a forwarder from an inline manifest)
+#   tests/test-package   (THEATER_REPL v0.1.58+: it builds the package from this checkout with
+#   `theater-repl bundle`, the field under field/; skipped on a theater-repl without bundle)
+#   FIELD_PACKAGE=<a field-node.wasm> tests/test-package   runs a package built elsewhere instead
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+PKG=${FIELD_PACKAGE:-}
+if [ -z "$PKG" ]; then
+  "$TR" bundle --help >/dev/null 2>&1 || { echo "test-package: skipped (this theater-repl has no bundle; v0.1.58+)"; exit 0; }
+fi
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free); N=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root" "$T/keys"
+if [ -z "$PKG" ]; then
+  FILES="node server store subscribe door forwarder paths idmodel"
+  mkdir -p "$T/pkg/field"; for f in $FILES; do cp "$H/$f.wisp" "$T/pkg/field/"; done
+  "$TR" bundle "$T/field-node" "$T/pkg" $(for f in $FILES; do printf 'field/%s.wisp ' "$f"; done) >/dev/null \
+    || { echo "test-package: FAILED (bundle)"; exit 1; }
+  PKG="$T/field-node.wasm"
+fi
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+B=$("$TR" -p "$P" new boot)
+"$TR" -p "$P" eval "$B" '(key-new "t")' >/dev/null
+cat > "$T/node.toml" <<M
+name = "field-node"
+version = "0.1.0"
+package = "$PKG"
+initial_state = "start field/node.wisp\\narg store t\\narg listen 127.0.0.1:$N\\narg package $PKG\\narg src field"
+[permission_policy.runtime]
+type = "restrict"
+[permission_policy.runtime.config]
+inspect = false
+mutate = false
+children = true
+[[handler]]
+type = "filesystem"
+path = "$T/root"
+[[handler]]
+type = "message-server"
+senders = ["children"]
+[[handler]]
+type = "runtime"
+[[handler]]
+type = "tcp"
+allowed_listen = ["127.0.0.1:$N"]
+allowed_connect = []
+[[handler]]
+type = "timer"
+[[handler]]
+type = "lifecycle"
+[[handler]]
+type = "process"
+allowed_programs = ["df"]
+max_processes = 2
+[[handler]]
+type = "wisp-crypto"
+keys = ["t"]
+M
+"$TR" -p "$P" eval "$B" "(spawn-actor \"$T/node.toml\")" >/dev/null
+for i in $(seq 1 40); do ss -ltn | grep -q ":$N " && break; sleep 0.25; done
+python3 -I - "$TR" "$P" "$B" "$N" <<'PY'
+import hashlib, socket, subprocess, sys, time
+tr, port, sess, door = sys.argv[1:]
+bad = []
+def check(name, cond, info=""):
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"  ({info})"))
+    if not cond: bad.append(name)
+def ev(f): return subprocess.run([tr, "-p", port, "eval", sess, f], capture_output=True, text=True).stdout.strip().strip('"')
+def req(data):
+    try:
+        c = socket.create_connection(("127.0.0.1", int(door)), timeout=10); c.sendall(data); r = c.recv(300); c.close(); return r
+    except Exception as e:
+        return str(e).encode()
+W = ev('(match (key-new "w") ((ok p) p) ((err e) e))')
+def admit(scope, body):
+    text = f"field 1\nauthor {W}\nscope {scope}\nkind x.note\ntime {int(time.time() * 1000)}\nbody {len(body)}\n{body}"
+    eid = hashlib.sha256(text.encode()).hexdigest(); sig = ev(f'(match (sign "w" "{eid}") ((ok v) v) ((err e) e))')
+    return eid, req(f"admit {sig} {len(text)}\n".encode() + text.encode())
+check("the package's door answers head", req(b"head\n").startswith(b"ok "), req(b"head\n"))
+a, r = admit("x/pkg", "through the package")
+check("an admit through it is stored", r.startswith(b"ok 64"), r)
+s = socket.create_connection(("127.0.0.1", int(door)), timeout=10); s.sendall(b"sub - -\n")
+buf = b""; end = time.time() + 6; s.settimeout(0.5)
+while time.time() < end:
+    try:
+        d = s.recv(65536)
+        if not d: break
+        buf += d
+    except socket.timeout: pass
+check("a sub gets the stored event (a forwarder from an inline manifest)", buf.startswith(b"ok 0\n") and a.encode() in buf, buf[:100])
+b, _ = admit("x/live", "live")
+time.sleep(2)
+try: buf += s.recv(65536)
+except Exception: pass
+check("and a live one", b.encode() in buf)
+sys.exit(1 if bad else 0)
+PY
+[ $? = 0 ] && echo "test-package: ok" || { echo "test-package: FAILED"; exit 1; }
