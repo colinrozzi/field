@@ -158,7 +158,10 @@
 ; start: the node and address from door.conf in this door's own directory, written by the node
 ; before it spawned the door ("<node actor> <addr>"), not from a message, which any local actor
 ; could send first (lux); then listen
-(let (w (split-from (match (fs-read-text "door.conf") ((ok t) t) ((err e) "")) b-space 0 (list)))
+; A door started from a package (0290) has no filesystem: its node and address are start args, read
+; only when there is no door.conf (start-arg exists from wisp v0.1.56; file mode never calls it)
+(let (w (split-from (match (fs-read-text "door.conf") ((ok t) t)
+                      ((err e) (string-append (start-arg "node") " " (start-arg "addr")))) b-space 0 (list)))
   (if (< (length w) 2) "no door.conf"
     ; linked to the node, the door ends when it does: Theater doesn't stop a parent's children, and a
     ; door left from before a node restart would hold the address its successor needs (lux, 0281).
