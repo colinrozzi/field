@@ -32,8 +32,13 @@ run() {   # run MANIFEST -> the probe's report
   rm -f "${T:?}"/keys/probe-made.*   # an earlier run's key, so key-new tests the grant, not the name
   sed "s|^path = .*|path = \"$T/root/probe\"|" "$1" > "$T/run.toml"
   ev "(spawn-actor \"$T/run.toml\")" >/dev/null
-  for i in $(seq 1 20); do after=$("$TR" -p "$P" read "$s" --after 0 | grep -o "probe [a-z]* [a-z]*" | tail -1); [ -n "$after" ] && [ "$("$TR" -p "$P" read "$s" --after 0 | wc -l)" -gt "$before" ] && break; sleep 0.25; done
-  "$TR" -p "$P" read "$s" --after 0 | grep -o "probe [a-z]* [a-z]*" | tail -1; }
+  # only this spawn's lines: a probe that never started must not pass on an earlier one's report
+  for i in $(seq 1 20); do
+    after=$("$TR" -p "$P" read "$s" --after 0 | tail -n +"$((before + 1))")
+    [ -n "$after" ] && break; sleep 0.25
+  done
+  sleep 0.5
+  "$TR" -p "$P" read "$s" --after 0 | tail -n +"$((before + 1))" | grep -o "probe [a-z]* [a-z]*" | tail -1; }
 for m in door fwd; do
   check "$m: the manifest names no key (wisp-crypto keys = [])" "$(grep -q '^keys = \[\]$' "$T/$m.toml" && grep -q 'type = "wisp-crypto"' "$T/$m.toml" && echo 1)"
   got=$(run "$T/$m.toml")
