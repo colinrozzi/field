@@ -18,7 +18,7 @@
 ; checked before every spawn; its token is random, and no randomness refuses. field/sub.log gets a
 ; line per forwarder that stops: "<s> sub closed at <seen id|-> : <timeout|closed|error|start>".
 (module subscribe
-  (provide field-subscribe-enable field-subscribe-max field-sub-manifest field-sub-subscribe
+  (provide field-after-ok? field-subscribe-enable field-subscribe-max field-sub-manifest field-sub-subscribe
            field-sub-unsubscribe field-sub-forwarder field-sub-message field-sub-notify field-sub-tick
            field-sub-count field-door-set!)
   (require paths "./paths.wisp")
@@ -84,8 +84,11 @@
     (if (string=? a "-") 1
       (if (or (not (= (string-len a) 64)) (= (hex? a 0) 0)) 0
         (match (fs-read-text (fpath (string-append "events/" (substring a 0 2) "/" (substring a 2 64))))
-          ((ok t) (has-sub t "\nscope field/seen/" 0))
+          ; a seen event's scope is its store's: <dir>/seen/<store> (store.wisp), field/ only by default
+          ((ok t) (has-sub t (string-append "\nscope " (fpath "seen/")) 0))
           ((err e) 0))))))
+  ; the same check for pull, after and follow (server.wisp, 0293)
+  (define field-after-ok? (lambda (a) (after-ok? a)))
   ; an actor id: 36 of hex and -
   (define actor-ok? (lambda (a) (if (= (string-len a) 36) (actor-chars? a 0) 0)))
   (define actor-chars? (lambda (a i)

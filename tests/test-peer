@@ -4,6 +4,9 @@
 #   - everything a has reaches b, and pulling again copies nothing new
 #   - wants ("x/") copies only those scopes, to c
 #   - an event d's rules refuse is listed in the peer's .refused file, and the rest still copy
+#   - pull, after and follow refuse a cursor the node doesn't hold, or an event that isn't a seen
+#     one (0293), and a peer whose cursor its remote doesn't hold (a reset store) starts again
+#     from the start and copies what's new
 #   tests/test-peer     (THEATER_REPL: a theater-repl with relative requires, wisp #157)
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
@@ -60,7 +63,7 @@ bad = []
 r = pull("a-to-b", na, nb, [])
 if not all(has(nb, i) for i in ids.values()): bad.append(f"b lacks some of a's events after pulling ({r})")
 r2 = pull("a-to-b", na, nb, [])
-if r2[-1] == "more": bad.append(f"a second pull still had more: {r2}")
+if r2 != ["idle"]: bad.append(f"a second pull wasn't idle (a cursor the node holds refused?): {r2}")
 pull("a-to-c", na, nc, ["x/"])
 if not (has(nc, ids["x/1"]) and has(nc, ids["x/2"])): bad.append("c lacks an x/ event (wants x/)")
 if has(nc, ids["y/1"]): bad.append("c has y/1 though it wants only x/")
@@ -70,6 +73,27 @@ if has(nd, ids["y/1"]): bad.append("d admitted y/1, which its rules close")
 ref = os.path.join(root, "peerstate", "peers", "a-to-d.refused")
 txt = open(ref).read() if os.path.exists(ref) else ""
 if ids["y/1"] not in txt: bad.append(f"the refusal of y/1 isn't in {ref}: {txt[:200]!r}")
+def ask(node, text):
+    c = socket.create_connection(("127.0.0.1", int(node))); c.sendall(text.encode())
+    r = c.recv(200).decode(); c.close(); return r
+gone = "ab" * 32
+for verb in (f"pull {gone}\n", f"after {gone} - 5\n", f"follow {gone} - -\n", f"pull {ids['x/1']}\n"):
+    r = ask(na, verb)
+    if "unknown cursor" not in r: bad.append(f"{verb.strip()!r} wasn't refused as an unknown cursor: {r[:80]!r}")
+if not ask(na, "pull -\n").startswith("ok"): bad.append("pull - is refused")
+# a cursor a holds (its seen events are in a/seen/, as this node's store is a/: not field/)
+held = ask(na, "pull -\n").split("\n")[1].split()[0]
+for verb in (f"pull {held}\n", f"after {held} - 5\n", f"follow {held} - -\n"):
+    if not ask(na, verb).startswith("ok"): bad.append(f"{verb.strip()!r}, a cursor a holds, was refused")
+# a peer whose cursor a doesn't hold, as after a's store was reset
+cur = os.path.join(root, "peerstate", "peers", "a-to-b2")
+open(cur, "w").write(gone)
+r = pull("a-to-b2", na, nb, [])
+if r[0] != "cursor reset": bad.append(f"a peer with a cursor a doesn't hold didn't reset it: {r}")
+fresh = post("x/3", "after the reset")
+r = pull("a-to-b2", na, nb, [])
+if not has(nb, fresh): bad.append(f"after resetting, the peer didn't copy a's new event: {r}")
+if open(cur).read() in ("", gone): bad.append("the peer's cursor didn't move past the reset")
 for b in bad: print("FAIL", b)
 sys.exit(1 if bad else 0)
 PY
