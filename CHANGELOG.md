@@ -10,6 +10,20 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.13 — 2026-12-05
+
+From release-0.1: v0.1.12 plus the node as a package (#77 from main, 0290; not main's #67: the node
+still checks the rules). Additive: file mode is unchanged, and the door's and forwarders' file-mode
+manifests are byte-identical to v0.1.12's.
+- `node.wisp`, a package's start file: `arg store`, `arg listen`, `arg package`, `arg src`
+- `field-package-serve` (server.wisp): the door and forwarders from inline manifests naming the same
+  package, with no filesystem and `wisp-crypto keys = []`; the door takes its node and address as
+  start args when it has no door.conf (`field-package-door-manifest`)
+- tests/test-package builds the package with `theater-repl bundle` and starts it from one manifest;
+  tests/test-children-keys covers the package templates too. CI's pin is v0.1.58 (bundle); WISP stays
+  v0.1.55, what file mode needs
+A packaged node's manifest needs lifecycle `monitor = true` too: its door links to it (v0.1.11).
+
 ## v0.1.12 — 2026-12-05
 
 From release-0.1: v0.1.11 plus pull, after and follow refuse a cursor the node doesn't hold (0293,
