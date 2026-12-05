@@ -374,7 +374,11 @@
     (let (after (peer-state name))
       (let (f (peer-request remote (string-append "pull " (if (string=? after "") "-" after) "\n")))
         (if (= (list-get f 0) 0)
-          "pull failed"
+          ; a remote that doesn't hold our cursor (its store was reset, 0293): start again from the
+          ; start; what we already hold is admitted as a duplicate, so nothing is copied twice
+          (if (string=? (list-get f 1) "unknown cursor")
+            (begin (fs-write-durable (cursor-path name) "") "cursor reset")
+            "pull failed")
           (let (p (list-get f 1))
             (let (j (find-byte p b-nl 0))
               (let (head (split-from (substring p 0 j) b-space 0 (list)))

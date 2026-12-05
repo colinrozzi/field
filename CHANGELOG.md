@@ -10,6 +10,23 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.12 — 2026-12-05
+
+From release-0.1: v0.1.11 plus pull, after and follow refuse a cursor the node doesn't hold (0293,
+remy). Before, they answered it as caught up, so a peer or the viewer with a cursor from before a
+store reset sat "idle" or "live" for good and got nothing new. Now:
+- `pull`, `after` and `follow` answer `err unknown cursor` unless the cursor is `-` or a seen event
+  this node holds, as `sub` already did
+- the peer, refused that way, starts its cursor again from `-` ("cursor reset"); what it already
+  holds is admitted as a duplicate, so nothing is copied twice
+- the check (`after-ok?`, shared with `sub`) looks for the store's own seen scope, `<dir>/seen/`:
+  it looked for `field/seen/`, so `sub` from a real cursor was refused on any node whose store isn't
+  under field/ (a latent bug; every deployed node uses field/)
+Other clients of pull and after (experiment's site/live.wisp, site/push.wisp, field-view) now see
+`err unknown cursor` after a reset instead of nothing, and stay failed until they start from `-`.
+tests/test-peer: the three verbs refuse an unknown cursor and a non-seen event and answer a held
+one; a second pull is idle; a peer whose cursor its remote lost resets and copies what's new.
+
 ## v0.1.11 — 2026-12-05
 
 From release-0.1: v0.1.10 plus a door that can't link doesn't start (the 12-05 server3 outage). A

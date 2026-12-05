@@ -104,9 +104,10 @@
 
   (define do-follow (lambda (w)
     (if (< (length w) 4) (err-reply "follow wants <after> <scope> <kind>")
+      (if (= (field-after-ok? (list-get w 1)) 0) (err-reply "unknown cursor")
       (let (f (field-follow (dash (list-get w 1)) (dash (list-get w 2)) (dash (list-get w 3))))
         (ok-reply (string-append (orz (list-get f 0)) " " (num->str (list-get f 2)) "\n"
-                                 (entry-lines (list-get f 1) 0 "")))))))
+                                 (entry-lines (list-get f 1) 0 ""))))))))
 
   (define do-get (lambda (w)
     (if (< (length w) 2) (err-reply "get wants <id>")
@@ -161,9 +162,10 @@
 
   (define do-pull (lambda (w)
     (if (< (length w) 2) (err-reply "pull wants <after>")
+      (if (= (field-after-ok? (list-get w 1)) 0) (err-reply "unknown cursor")
       (let (f (field-follow-n (dash (list-get w 1)) "" "" PULL-PAGE))
         (ok-reply (string-append (orz (list-get f 0)) " " (num->str (list-get f 2)) "\n"
-                                 (pull-records (list-get f 1) 0 "")))))))
+                                 (pull-records (list-get f 1) 0 ""))))))))
 
   ; after <pos|-> <prefixes|-> <limit>: pull with prefixes, for the interface (0275 stage 2). The
   ; limit is capped at AFTER-MAX: 50 events of at most MAX-REQUEST each keeps a reply under 1 MB
@@ -180,11 +182,12 @@
     (if (< (length w) 4) (err-reply "after wants <pos> <prefixes> <limit>")
       (let (n (str->num (list-get w 3)))
         (if (< n 1) (err-reply "after wants a limit of 1 or more")
+          (if (= (field-after-ok? (list-get w 1)) 0) (err-reply "unknown cursor")
           (let (ps (if (string=? (list-get w 2) "-") (list) (split-from (list-get w 2) b-comma 0 (list))))
             (if (< 16 (length ps)) (err-reply "after takes at most 16 prefixes")
               (let (f (field-follow-n (dash (list-get w 1)) "" "" (if (< AFTER-MAX n) AFTER-MAX n)))
                 (ok-reply (string-append (orz (list-get f 0)) " " (num->str (list-get f 2)) "\n"
-                                         (pull-records (keep-wanted (list-get f 1) ps 0 (list)) 0 "")))))))))))
+                                         (pull-records (keep-wanted (list-get f 1) ps 0 (list)) 0 ""))))))))))))
 
   ; ── watchers: connections told about each new event ──────────────────
   (define WATCHERS (fpath "watchers"))
