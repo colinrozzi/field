@@ -40,7 +40,7 @@ initial_state = "start serve-$1.wisp\\nreport $BA"
 # (/door.wisp, /door.conf, /forwarder.wisp, in their own roots) must be in the node's list too
 [permission_policy.file_system]
 type = "restrict"
-config = { read = true, write = true, allowed_paths = ["/door.wisp", "/door.conf", "/forwarder.wisp", "/vendor/field/paths.wisp", "/vendor/field/subscribe.wisp", "/vendor/field/server.wisp", "/vendor/field/store.wisp", "/vendor/field/idmodel.wisp", "/vendor/field/door.wisp", "/vendor/field/forwarder.wisp", "/serve-$1.wisp", "/out-$1", "/$1", "/$1-door", "/$1-forwarder"], write_paths = ["/out-$1", "/$1", "/$1-door", "/$1-forwarder"], execute = false }
+config = { read = true, write = true, allowed_paths = ["/door.wisp", "/door.conf", "/forwarder.wisp", "/vendor/field/paths.wisp", "/vendor/field/subscribe.wisp", "/vendor/field/server.wisp", "/vendor/field/store.wisp", "/vendor/field/idmodel.wisp", "/vendor/field/eventmodel.wisp", "/vendor/field/door.wisp", "/vendor/field/forwarder.wisp", "/serve-$1.wisp", "/out-$1", "/$1", "/$1-door", "/$1-forwarder"], write_paths = ["/out-$1", "/$1", "/$1-door", "/$1-forwarder"], execute = false }
 [permission_policy.runtime]
 type = "restrict"
 [permission_policy.runtime.config]

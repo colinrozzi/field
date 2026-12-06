@@ -20,7 +20,7 @@ T=$(mktemp -d); P=$(free); N=$(free)
 trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
 mkdir -p "$T/root" "$T/keys"
 if [ -z "$PKG" ]; then
-  FILES="node server store subscribe door forwarder paths idmodel"
+  FILES="node server store subscribe door forwarder paths idmodel eventmodel"
   mkdir -p "$T/pkg/field"; for f in $FILES; do cp "$H/$f.wisp" "$T/pkg/field/"; done
   "$TR" bundle "$T/field-node" "$T/pkg" $(for f in $FILES; do printf 'field/%s.wisp ' "$f"; done) >/dev/null \
     || { echo "test-package: FAILED (bundle)"; exit 1; }

@@ -40,11 +40,25 @@ single LF (0x0A), never CR LF.
 | `link` | zero or more references to things outside the field, as free text (e.g. `blob <sha256> <size> <type>`). The node stores links and never reads them |
 | `body` | at most 16384 bytes; its format belongs to the kind |
 
-`scope`, `kind`, each parent and each link MUST NOT contain LF. `scope` and
-`kind` SHOULD NOT contain a space (section 6 and section 8 split on spaces;
-the reference does not refuse one). A parent SHOULD be 64 lowercase hex
-characters; in practice it MUST be the id of an event the node holds (rule 5
-in section 5).
+What each header may hold (field v0.1.16; eventmodel.wisp, which a signer
+shares with the node, checks them at admit; events stored before stay
+readable):
+
+- `author`: 64 lowercase hex characters.
+- `scope`: at most 200 bytes of `/`-separated segments, each one or more of
+  `a-z 0-9 . _ -` and not `.` or `..`. No leading or trailing `/`, no empty
+  segment. So no space, CR or LF, and a scope maps to a path or a prefix one
+  way only.
+- `kind`: 1 to 64 of `a-z 0-9 . _ -`.
+- `time`: 1 to 16 ASCII digits.
+- each parent: 64 lowercase hex characters, and in practice the id of an event
+  the node holds (rule 5 in section 5).
+- each link: free text of at most 512 bytes with no control character (so no
+  CR, LF or tab).
+
+A rule that names part of the field by scope matches on a segment boundary:
+`seen/abc` covers `seen/abc` and `seen/abc/x`, never `seen/abcd`
+(`scope-covers?`).
 
 ### 2.2 The canonical text
 
