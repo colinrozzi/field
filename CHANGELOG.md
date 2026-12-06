@@ -10,13 +10,14 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## v0.1.15 — 2026-12-06
+## v0.1.16 — 2026-12-06
 
-From release-0.1: v0.1.14 plus one event parser, and stricter headers (0305, lux condition 1).
+From release-0.1: v0.1.15 (tagged at #84: rules only, deploy/approve/hosts) plus one event parser, and stricter headers (0305, lux condition 1).
 - **eventmodel.wisp** holds the canonical encoding and the parser, moved out of store.wisp: pure,
   with std/list and std/str only, so the signer package (doc/wisp-packages) embeds the same file and
-  reads an event's text exactly as the node admits it. store.wisp requires it. **Deploys must ship it:**
-  server3's node.toml file policy and the deploy MANIFEST name each field file.
+  reads an event's text exactly as the node admits it. store.wisp requires it. **Deploys must ship it,** in order:
+  first the manifests of the services that load store.wisp (node, node-chat, live, web) must allow it
+  (colin's manifests unit), then the field pointer moves with the deploy lists, or those four stop.
 - **Each header's contents are checked at admit** (SPEC-node 2.1): author and parents 64 lowercase
   hex; time 1-16 digits; scope '/'-separated segments of a-z 0-9 . _ -, none empty, "." or "..", at
   most 200; kind 1-64 of the same; links at most 512 with no control character. Before, a CR or

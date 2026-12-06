@@ -40,7 +40,7 @@ single LF (0x0A), never CR LF.
 | `link` | zero or more references to things outside the field, as free text (e.g. `blob <sha256> <size> <type>`). The node stores links and never reads them |
 | `body` | at most 16384 bytes; its format belongs to the kind |
 
-What each header may hold (field v0.1.15; eventmodel.wisp, which a signer
+What each header may hold (field v0.1.16; eventmodel.wisp, which a signer
 shares with the node, checks them at admit; events stored before stay
 readable):
 
