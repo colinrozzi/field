@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# tests/test-follow-retry — a following peer retries its transient refusals (the desktop, 12-06):
+# node f's rules close y/ when an event in y/ arrives by subscription, so f refuses it and the peer
+# lists it transient; once f's rules open y/ and the retry is due, the peer's slow tick
+# (peer-follow-tick) asks again and f admits it, with no blob pending. Before, only a pull retried.
+#   tests/test-follow-retry   (THEATER_REPL: v0.1.53+)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free); NE=$(free); NF=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+K=$("$TR" -p "$P" new keys)
+W=$("$TR" -p "$P" eval "$K" '(match (key-new "w") ((ok p) p) ((err e) ""))' | tr -d '"')
+node() {
+  local s; s=$("$TR" -p "$P" new "node-$1")
+  FIELD_SERVE=door "$H/tests/node-start" "$1" "$2" "$T/root" "$1" | "$TR" -p "$P" eval "$s" - >/dev/null 2>&1
+  for i in $(seq 1 40); do ss -ltn | grep -q ":$2 " && break; sleep 0.25; done; }
+node e "$NE"; node f "$NF"
+printf 'x/ %s\n' "$W" > "$T/root/f/rules"   # f admits only x/ from w, for now
+s=$("$TR" -p "$P" new peer-ef)
+"$TR" -p "$P" eval "$s" - >/dev/null 2>&1 <<W
+(require paths "vendor/field/paths.wisp")
+(field-dir-set! "p-ef")
+(require peer "vendor/field/peer.wisp")
+(fs-mkdir "p-ef") (fs-mkdir "p-ef/peers")
+(event-buffer 64)
+(define on-data (lambda (e) (peer-follow-data "ef" e)))
+(define on-close (lambda (e) (peer-follow-closed "ef" e)))
+(define on-tick (lambda (n) (peer-follow-tick "ef" "127.0.0.1:$NE" "127.0.0.1:$NF" (list))))
+(peer-follow "ef" "127.0.0.1:$NE" "127.0.0.1:$NF" (list))
+(set-interval "follow" 1000)
+W
+python3 -I - "$TR" "$P" "$K" "$NE" "$NF" "$W" "$T" <<'PY'
+import hashlib, re, socket, subprocess, sys, time
+tr, port, keys, ne, nf, w, T = sys.argv[1:]
+bad = []
+def check(name, cond, info=""):
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"  ({info})"))
+    if not cond: bad.append(name)
+def ev(form): return subprocess.run([tr, "-p", port, "eval", keys, form], capture_output=True, text=True).stdout.strip().strip('"')
+def ask(node, data):
+    c = socket.create_connection(("127.0.0.1", int(node)), timeout=5); c.sendall(data); time.sleep(0.3); r = c.recv(200); c.close(); return r
+def post(node, scope):
+    text = f"field 1\nauthor {w}\nscope {scope}\nkind x.note\ntime {int(time.time() * 1000)}\nbody 2\nhi"
+    eid = hashlib.sha256(text.encode()).hexdigest(); sig = ev(f'(match (sign "w" "{eid}") ((ok v) v) ((err e) e))')
+    assert ask(node, f"admit {sig} {len(text)}\n".encode() + text.encode()).startswith(b"ok"); return eid
+def has(node, eid): return ask(node, f"get {eid}\n".encode()).startswith(b"ok")
+def wait(cond, secs):
+    end = time.time() + secs
+    while time.time() < end:
+        if cond(): return True
+        time.sleep(0.5)
+    return cond()
+refused = f"{T}/root/p-ef/peers/ef.refused"
+def lines():
+    try: return open(refused).read().splitlines()
+    except OSError: return []
+x = post(ne, "x/one")
+check("an x/ event reaches f by subscription", wait(lambda: has(nf, x), 15))
+y = post(ne, "y/one")
+check("a y/ event, which f's rules close, is refused and listed transient",
+      wait(lambda: any(l.startswith(y + " transient") for l in lines()), 15) and not has(nf, y), lines())
+# f's rules open y/, and the retry falls due now (the backoff is a minute, then doubling)
+open(f"{T}/root/f/rules", "w").write(f"x/ {w}\ny/ {w}\n")
+ls = [re.sub(r"^(\S+ transient \d+) \d+", lambda m: m.group(1) + " 0", l) if l.startswith(y) else l for l in lines()]
+open(refused, "w").write("\n".join(ls) + "\n")
+check("with the rule there and the retry due, the follow tick admits it (no blob pending)", wait(lambda: has(nf, y), 15), lines())
+check("and the refusal is gone", not any(l.startswith(y) for l in lines()), lines())
+sys.exit(1 if bad else 0)
+PY
+[ $? = 0 ] && echo "test-follow-retry: ok" || { echo "test-follow-retry: FAILED"; exit 1; }

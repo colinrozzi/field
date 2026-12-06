@@ -10,6 +10,17 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.17 — 2026-12-06
+
+From release-0.1: v0.1.16 plus a following peer retries its refusals. peer-follow-tick retried
+transient refusals only while blobs were pending, and following never passes through pull-on, which
+retries them on every caught-up pull. So an event refused for a reason that later goes away (a rule
+the local node lacked, a parent it hadn't yet) stayed refused for as long as the peer followed: on
+the desktop, 12-06, three of server3's deploy/approve events, after its rules had been fixed. Now
+the slow tick also dials when a transient refusal is due. tests/test-follow-retry: a y/ event the
+local rules close is refused; once they open y/ and the retry is due, the follow tick admits it with
+no blob pending. Against v0.1.16 it stays refused.
+
 ## v0.1.16 — 2026-12-06
 
 From release-0.1: v0.1.15 (tagged at #84: rules only, deploy/approve/hosts) plus one event parser, and stricter headers (0305, lux condition 1).
