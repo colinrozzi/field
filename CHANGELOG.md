@@ -10,6 +10,18 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.14 — 2026-12-05
+
+From release-0.1: v0.1.13 plus no process grant for the door and forwarders (lux). Like a missing
+wisp-crypto block (v0.1.10), a missing process block keeps the spawner's grant, and a node runs df
+(the store's free-space check before a blob), so every door and forwarder could run df. Their four
+templates (file mode's and package mode's) now carry `[[handler]] type = "process"` with
+`allowed_programs = []` and `max_processes = 0`. tests/test-children-keys: under each, a probe can't
+run df; with the process block removed the same probe runs it. Found checking the children of the
+sup node's package (sup PR 28): of the node's other grants, a child also keeps its store (the
+content-addressed store handler), which the templates can't close without knowing its path. The
+field never uses that handler, so a node's manifest should simply not grant it.
+
 ## v0.1.13 — 2026-12-05
 
 From release-0.1: v0.1.12 plus the node as a package (#77 from main, 0290; not main's #67: the node
