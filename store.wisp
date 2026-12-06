@@ -30,6 +30,7 @@
   (require list "std/list.wisp")
   (require str "std/str.wisp")
   (require idmodel "./idmodel.wisp")
+  (require eventmodel "./eventmodel.wisp")   ; an event's text: its encoding and its parser
 
   (define MAX-BODY 16384)
   (define FOLLOW-PAGE 16)   ; seen events per field-follow
@@ -149,24 +150,12 @@
       (match (fs-read-text (blob-path h)) ((ok t) (ok t)) ((err e) (err "no such blob"))))))
 
   ; ── the canonical encoding ────────────────────────────────────────────
-  (define prefix-lines (lambda (word xs)
-    (cat (map (lambda (x) (cat (list word " " x "\n"))) xs))))
-
-  ; parents and links must already be sorted sets
+  ; the canonical encoding and the parser are eventmodel.wisp's, which the signer package embeds too
+  ; (lux condition 1: one parser); parents and links must already be sorted sets
   (define encode (lambda (author scope kind time parents links body)
-    (cat (list "field 1\n"
-               "author " author "\n"
-               "scope " scope "\n"
-               "kind " kind "\n"
-               "time " time "\n"
-               (prefix-lines "parent" parents)
-               (prefix-lines "link" links)
-               "body " (number->string (string-len body)) "\n"
-               body))))
+    (event-encode author scope kind time parents links body)))
 
   ; An event is (list id sig author scope kind time parents links body).
-  (define mk-event (lambda (id sig author scope kind time parents links body)
-    (list id sig author scope kind time parents links body)))
   (define nth (lambda (xs n) (list-get xs n)))
   (define event-id (lambda (e) (nth e 0)))
   (define event-sig (lambda (e) (nth e 1)))
@@ -178,49 +167,13 @@
   (define event-links (lambda (e) (nth e 7)))
   (define event-body (lambda (e) (nth e 8)))
 
-  ; the text after "word " on the line at i, and where the next line starts;
-  ; (list "" -1) if the line isn't that word
-  (define field-line (lambda (text word i)
-    (let (p (string-append word " "))
-      (if (= (find-byte text b-nl i) -1) (list "" -1)
-        (let (j (find-byte text b-nl i))
-          (if (starts-with (substring text i j) p)
-            (list (substring text (+ i (string-len p)) j) (+ j 1))
-            (list "" -1)))))))
-
-  ; every consecutive line starting with word -> (list values next-i)
-  (define repeated (lambda (text word i acc)
-    (let (r (field-line text word i))
-      (if (= (car (cdr r)) -1) (list (reverse acc) i)
-        (repeated text word (car (cdr r)) (cons (car r) acc))))))
-
   ; A failure is a one-element list holding the reason; an event has nine.
   (define bad (lambda (why) (list (string-append "error: " why))))
   (define bad? (lambda (e) (null? (cdr e))))
   (define bad-reason (lambda (e) (car e)))
 
-  ; canonical text -> an event, or a failure. Encoding what we parsed must
-  ; give back the same text, so one event has exactly one form.
-  (define parse (lambda (id sig text)
-    (let (a (field-line text "field" 0))
-      (if (not (string=? (car a) "1")) (bad "not a field 1 event")
-      (let (b (field-line text "author" (car (cdr a))))
-      (let (c (if (< (car (cdr b)) 0) b (field-line text "scope" (car (cdr b)))))
-      (let (d (if (< (car (cdr c)) 0) c (field-line text "kind" (car (cdr c)))))
-      (let (e (if (< (car (cdr d)) 0) d (field-line text "time" (car (cdr d)))))
-      (if (< (car (cdr e)) 0) (bad "missing header line")
-      (if (= (all-digits (car e)) 0) (bad "bad time")
-      (let (ps (repeated text "parent" (car (cdr e)) (list)))
-      (let (ls (repeated text "link" (car (cdr ps)) (list)))
-      (let (f (field-line text "body" (car (cdr ls))))
-      (if (< (car (cdr f)) 0) (bad "missing body line")
-      (if (= (all-digits (car f)) 0) (bad "bad body length")
-      (if (< MAX-BODY (str->num (car f))) (bad "body too long")
-      (if (not (= (+ (car (cdr f)) (str->num (car f))) (string-len text))) (bad "wrong body length")
-      (let (body (substring text (car (cdr f)) (string-len text)))
-      (if (not (string=? text (encode (car b) (car c) (car d) (car e) (sort-set (car ps)) (sort-set (car ls)) body)))
-        (bad "not canonical")
-        (mk-event id sig (car b) (car c) (car d) (car e) (car ps) (car ls) body))))))))))))))))))))
+  ; canonical text -> an event, or a failure (eventmodel.wisp)
+  (define parse (lambda (id sig text) (event-parse id sig text)))
 
   (define split-file (lambda (id file)
     (let (j (find-byte file b-nl 0))

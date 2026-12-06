@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# tests/test-eventmodel — eventmodel.wisp's parser (the node admits with it, and the signer package
+# embeds it: lux condition 1) on a corpus of event texts, tests/eventmodel-corpus/<case>.txt, each
+# reduced to one line: "error: why", or "ok" and the fields it read. They must equal
+# tests/eventmodel-corpus/expected, which was first recorded from release-0.1 v0.1.14's own parse
+# (store.wisp, before the move): so the move parses every case the same, and any later change to
+# what is admitted shows up as a diff of that file.
+#   tests/test-eventmodel            (THEATER_REPL: v0.1.53+)
+#   RECORD=1 tests/test-eventmodel   write expected from this checkout instead of checking it
+#   EM_REQUIRE='(require m "vendor/field/x.wisp")' EM_PARSE=fn   another parser (recording the old one)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+C=$H/tests/eventmodel-corpus
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/root/corpus"; cp "$H"/*.wisp "$T/root/vendor/field/"; cp "$C"/*.txt "$T/root/corpus/"
+[ -n "${EM_EXTRA:-}" ] && cp -r "$EM_EXTRA" "$T/root/vendor/"
+printf '[filesystem]\nroot = "%s"\n' "$T/root" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+s=$("$TR" -p "$P" new em)
+"$TR" -p "$P" eval "$s" "${EM_REQUIRE:-(require eventmodel \"vendor/field/eventmodel.wisp\")}" >/dev/null
+"$TR" -p "$P" eval "$s" - >/dev/null <<WISP
+(require list "std/list.wisp")
+(require str "std/str.wisp")
+(define joined (lambda (xs) (fold (lambda (acc x) (if (string=? acc "") x (string-append acc "," x))) "" xs)))
+(define summary (lambda (e)
+  (if (null? (cdr e)) (car e)
+    (string-append "ok author=" (list-get e 2) " scope=" (list-get e 3) " kind=" (list-get e 4)
+                   " time=" (list-get e 5) " parents=" (joined (list-get e 6)) " links=" (joined (list-get e 7))
+                   " body=" (number->string (string-len (list-get e 8)))))))
+(define one (lambda (name)
+  (match (fs-read-text (string-append "corpus/" name ".txt"))
+    ((ok t) (summary (${EM_PARSE:-event-parse} "id" "sig" t)))
+    ((err e) (string-append "unreadable: " e)))))
+WISP
+got=$T/got
+while read -r name; do
+  r=$("$TR" -p "$P" eval "$s" "(one \"$name\")" | sed 's/^"//; s/"$//; s/\r/\\r/g')   # a CR shown as \r
+  printf '%s\t%s\n' "$name" "$r" >> "$got"
+done < "$C/cases"
+if [ "${RECORD:-0}" = 1 ]; then cp "$got" "$C/expected"; echo "test-eventmodel: recorded $(wc -l < "$got") cases"; exit 0; fi
+if diff -u "$C/expected" "$got"; then echo "test-eventmodel: ok ($(wc -l < "$got") cases)"; else echo "test-eventmodel: FAILED"; exit 1; fi
