@@ -40,5 +40,14 @@ while read -r name; do
   r=$("$TR" -p "$P" eval "$s" "(one \"$name\")" | sed 's/^"//; s/"$//; s/\r/\\r/g')   # a CR shown as \r
   printf '%s\t%s\n' "$name" "$r" >> "$got"
 done < "$C/cases"
+# the scope matcher a signer's events policy (and any reader) uses: a segment boundary, never a
+# bare prefix (lux, 12-06)
+if [ -z "${EM_PARSE:-}" ]; then
+  for c in 'seen/abc seen/abc 1' 'seen/abc seen/abc/x 1' 'seen/abc seen/abcd 0' 'seen/abc seen 0' 'seen/ seen/x 0' ' seen 0'; do
+    set -- $c; [ $# = 2 ] && set -- "" "$1" "$2"
+    r=$("$TR" -p "$P" eval "$s" "(scope-covers? \"$1\" \"$2\")")
+    printf 'scope-covers? %s %s\t%s\n' "${1:-''}" "$2" "$r" >> "$got"
+  done
+fi
 if [ "${RECORD:-0}" = 1 ]; then cp "$got" "$C/expected"; echo "test-eventmodel: recorded $(wc -l < "$got") cases"; exit 0; fi
 if diff -u "$C/expected" "$got"; then echo "test-eventmodel: ok ($(wc -l < "$got") cases)"; else echo "test-eventmodel: FAILED"; exit 1; fi

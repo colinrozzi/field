@@ -19,29 +19,42 @@ body-too-long-claim	error: wrong body length
 body-over-max	error: body too long
 time-not-digits	error: bad time
 time-empty	error: bad time
-time-17-digits	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/a kind=x.note time=11111111111111111 parents= links= body=2
+time-17-digits	error: time too long
 time-leading-plus	error: bad time
-cr-in-scope	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/a\r kind=x.note time=1700000000000 parents= links= body=2
-cr-in-kind	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/a kind=x.note\r time=1700000000000 parents= links= body=2
-cr-in-author	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r scope=x/a kind=x.note time=1700000000000 parents= links= body=2
+cr-in-scope	error: bad scope
+cr-in-kind	error: bad kind
+cr-in-author	error: bad author
 crlf-headers	error: not a field 1 event
-space-in-scope	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/a b kind=x.note time=1700000000000 parents= links= body=2
-space-in-kind	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/a kind=x note time=1700000000000 parents= links= body=2
-author-short	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/a kind=x.note time=1700000000000 parents= links= body=2
-author-upper	ok author=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA scope=x/a kind=x.note time=1700000000000 parents= links= body=2
-author-not-hex	ok author=gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg scope=x/a kind=x.note time=1700000000000 parents= links= body=2
-scope-empty	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope= kind=x.note time=1700000000000 parents= links= body=2
-scope-leading-slash	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=/x/a kind=x.note time=1700000000000 parents= links= body=2
-scope-trailing-slash	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/a/ kind=x.note time=1700000000000 parents= links= body=2
-scope-empty-segment	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x//a kind=x.note time=1700000000000 parents= links= body=2
-scope-dot	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/./a kind=x.note time=1700000000000 parents= links= body=2
-scope-dotdot	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=seen/../x kind=x.note time=1700000000000 parents= links= body=2
-scope-upper	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=X/a kind=x.note time=1700000000000 parents= links= body=2
-scope-unicode	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/é kind=x.note time=1700000000000 parents= links= body=2
-scope-long	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa kind=x.note time=1700000000000 parents= links= body=2
-kind-empty	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/a kind= time=1700000000000 parents= links= body=2
-kind-long	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/a kind=kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk time=1700000000000 parents= links= body=2
-kind-slash	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/a kind=x/note time=1700000000000 parents= links= body=2
-parent-not-id	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/a kind=x.note time=1700000000000 parents=zz links= body=2
+space-in-scope	error: bad scope
+space-in-kind	error: bad kind
+author-short	error: bad author
+author-upper	error: bad author
+author-not-hex	error: bad author
+scope-empty	error: bad scope
+scope-leading-slash	error: bad scope
+scope-trailing-slash	error: bad scope
+scope-empty-segment	error: bad scope
+scope-dot	error: bad scope
+scope-dotdot	error: bad scope
+scope-upper	error: bad scope
+scope-unicode	error: bad scope
+scope-long	error: bad scope
+kind-empty	error: bad kind
+kind-long	error: bad kind
+kind-slash	error: bad kind
+parent-not-id	error: bad parent
 sig-line-first	error: not a field 1 event
 trailing-after-body	error: wrong body length
+valid-blob-link	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/a kind=x.note time=1700000000000 parents= links=blob bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 40960 application/x-tar body=2
+link-tab	error: bad link
+link-513	error: bad link
+scope-200	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa kind=x.note time=1700000000000 parents= links= body=2
+scope-201	error: bad scope
+kind-64	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/a kind=kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk time=1700000000000 parents= links= body=2
+time-16-digits	ok author=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa scope=x/a kind=x.note time=1111111111111111 parents= links= body=2
+scope-covers? seen/abc seen/abc	1
+scope-covers? seen/abc seen/abc/x	1
+scope-covers? seen/abc seen/abcd	0
+scope-covers? seen/abc seen	0
+scope-covers? seen/ seen/x	0
+scope-covers? '' seen	0

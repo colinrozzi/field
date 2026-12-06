@@ -10,6 +10,23 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.15 — 2026-12-06
+
+From release-0.1: v0.1.14 plus one event parser, and stricter headers (0305, lux condition 1).
+- **eventmodel.wisp** holds the canonical encoding and the parser, moved out of store.wisp: pure,
+  with std/list and std/str only, so the signer package (doc/wisp-packages) embeds the same file and
+  reads an event's text exactly as the node admits it. store.wisp requires it. **Deploys must ship it:**
+  server3's node.toml file policy and the deploy MANIFEST name each field file.
+- **Each header's contents are checked at admit** (SPEC-node 2.1): author and parents 64 lowercase
+  hex; time 1-16 digits; scope '/'-separated segments of a-z 0-9 . _ -, none empty, "." or "..", at
+  most 200; kind 1-64 of the same; links at most 512 with no control character. Before, a CR or
+  space in a scope or kind, "seen/../x" or a non-hex parent was admitted. None of the 235,063 events
+  in the desktop's, server3's and both sup stores would be refused (12-06); stored events stay
+  readable.
+- **scope-covers?** matches a scope on a segment boundary, for a signer's policy and readers.
+- tests/test-eventmodel: 60 cases. Its expected file was recorded from v0.1.14's own parser, so the
+  move matched all 47 original cases; this release's diff of it is exactly the 22 newly refused.
+
 ## v0.1.14 — 2026-12-05
 
 From release-0.1: v0.1.13 plus no process grant for the door and forwarders (lux). Like a missing

@@ -6,8 +6,15 @@
 ;                                (list "error: why") for text that isn't one canonical event
 ;   (event-encode author scope kind time parents links body) -> the canonical text (parents and
 ;                                links already sorted sets)
+;   (scope-covers? prefix scope) -> 1 if scope is prefix or below it on a segment boundary
+;                                ("seen/abc" covers "seen/abc" and "seen/abc/x", never "seen/abcd")
+; Besides the canonical form, each header's contents (SPEC-node 2.1, lux 12-06): author 64 lowercase
+; hex; time 1-16 digits; scope '/'-separated segments of a-z 0-9 . _ -, none empty, "." or "..", no
+; leading or trailing '/', at most 200; kind a-z 0-9 . _ -, 1-64; each parent 64 lowercase hex; each
+; link free text with no control character, at most 512. So no CR reaches a header, and a scope reads
+; the same to the node, a signer and anything mapping it to a path or a prefix.
 (module eventmodel
-  (provide event-parse event-encode)
+  (provide event-parse event-encode scope-covers?)
   (require list "std/list.wisp")
   (require str "std/str.wisp")
 
@@ -121,6 +128,45 @@
         (bad "not canonical")
         (mk-event id sig (car b) (car c) (car d) (car e) (car ps) (car ls) body))))))))))))))))))))
 
-  (define event-parse (lambda (id sig text) (parse id sig text)))
+  ; ── what each header may hold ─────────────────────────────────────────
+  (define code (lambda (s i) (s32 (string-ref s i))))
+  (define every-char (lambda (s pred i)
+    (if (= i (string-len s)) 1 (if (= (pred (code s i)) 1) (every-char s pred (+ i 1)) 0))))
+  (define hex-char (lambda (c) (if (or (and (>= c 48) (<= c 57)) (and (>= c 97) (<= c 102))) 1 0)))
+  (define name-char (lambda (c)
+    (if (or (and (>= c 97) (<= c 122)) (and (>= c 48) (<= c 57)) (= c 46) (= c 95) (= c 45)) 1 0)))
+  (define text-char (lambda (c) (if (>= c 32) (if (= c 127) 0 1) 0)))
+  (define hex64 (lambda (s) (if (= (string-len s) 64) (every-char s hex-char 0) 0)))
+  (define segment-ok (lambda (g)
+    (if (= (string-len g) 0) 0
+      (if (or (string=? g ".") (string=? g "..")) 0 (every-char g name-char 0)))))
+  ; every '/'-separated segment of s from i is good
+  (define segments-ok (lambda (s i)
+    (let (j (find-byte s (string-ref "/" 0) i))
+      (if (< j 0) (segment-ok (substring s i (string-len s)))
+        (if (= (segment-ok (substring s i j)) 0) 0 (segments-ok s (+ j 1)))))))
+  (define scope-ok (lambda (s) (if (or (= (string-len s) 0) (< 200 (string-len s))) 0 (segments-ok s 0))))
+  (define kind-ok (lambda (k) (if (or (= (string-len k) 0) (< 64 (string-len k))) 0 (every-char k name-char 0))))
+  (define link-ok (lambda (l) (if (< 512 (string-len l)) 0 (every-char l text-char 0))))
+  (define all-ok (lambda (pred xs) (if (null? xs) 1 (if (= (pred (car xs)) 0) 0 (all-ok pred (cdr xs))))))
+  ; the headers of a canonical event -> "" or why not
+  (define headers-why (lambda (author scope kind time parents links)
+    (if (= (hex64 author) 0) "bad author"
+    (if (< 16 (string-len time)) "time too long"
+    (if (= (scope-ok scope) 0) "bad scope"
+    (if (= (kind-ok kind) 0) "bad kind"
+    (if (= (all-ok hex64 parents) 0) "bad parent"
+    (if (= (all-ok link-ok links) 0) "bad link" ""))))))))
+
+  (define scope-covers? (lambda (prefix scope)
+    (if (= (string-len prefix) 0) 0
+      (if (string=? prefix scope) 1
+        (if (= (starts-with scope (string-append prefix "/")) 1) 1 0)))))
+
+  (define event-parse (lambda (id sig text)
+    (let (e (parse id sig text))
+      (if (bad? e) e
+        (let (why (headers-why (list-get e 2) (list-get e 3) (list-get e 4) (list-get e 5) (list-get e 6) (list-get e 7)))
+          (if (string=? why "") e (bad why)))))))
   (define event-encode (lambda (author scope kind time parents links body) (encode author scope kind time parents links body)))
 )
