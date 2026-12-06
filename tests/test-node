@@ -5,7 +5,7 @@
 #   - after caps its limit (50) whatever the caller asks
 #   - a subscriber gets "seen <id>" after an admit; one that has gone is unsubscribed (lux 4)
 #   - subscribe past the cap (3 here) is refused
-#   - the door's manifest grants no runtime, process or store filesystem
+#   - the door's manifest grants no runtime, process (its block says max_processes = 0) or store filesystem
 #   tests/test-node   (THEATER_REPL: v0.1.53+, Wisp actors answer requests)
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
@@ -80,8 +80,10 @@ check("subscribers that have gone are unsubscribed", ask(x, f"subscribe {xm} - -
 # the door's manifest
 m = ev(node_session, '(field-door-manifest "/r" "0123456789abcdef0123456789abcdef" "127.0.0.1:1")').strip('"').encode().decode("unicode_escape")
 types = [l.split('"')[1] for l in m.splitlines() if l.startswith("type = ")]
-check("the door's manifest has no runtime, process or store filesystem",
-      "runtime" not in " ".join(types) and "process" not in types and "allowed_connect = []" in m and "field-door" in m, types)
+# a process block only to close the node's (a child without one keeps its spawner's, lux 12-05)
+check("the door's manifest has no runtime, no process (max_processes = 0) and no store filesystem",
+      "runtime" not in " ".join(types) and ("process" not in types or "allowed_programs = []\nmax_processes = 0" in m)
+      and "allowed_connect = []" in m and "field-door" in m, types)
 sys.exit(1 if bad else 0)
 PY
 [ $? = 0 ] && echo "test-node: ok" || { echo "test-node: FAILED"; exit 1; }

@@ -142,8 +142,10 @@
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
       "[[handler]]\ntype = \"lifecycle\"\n"
-      ; no signing key: a child without the block keeps its spawner's grant, the node's (lux)
+      ; no signing key and no process: a child without a block keeps its spawner's grant, the
+      ; node's (its store key; df, which the store runs before keeping a blob) (lux, 12-05)
       "[[handler]]\ntype = \"wisp-crypto\"\nkeys = []\n"
+      "[[handler]]\ntype = \"process\"\nallowed_programs = []\nmax_processes = 0\n"
       "[[handler]]\ntype = \"filesystem\"\npath = \"" (vector-ref EN 5) "\"\n")))
   ; package mode: the same grants, no filesystem at all (its sources are the package's own)
   (define package-manifest (lambda (token)
@@ -154,7 +156,8 @@
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
       "[[handler]]\ntype = \"lifecycle\"\n"
-      "[[handler]]\ntype = \"wisp-crypto\"\nkeys = []\n")))
+      "[[handler]]\ntype = \"wisp-crypto\"\nkeys = []\n"
+      "[[handler]]\ntype = \"process\"\nallowed_programs = []\nmax_processes = 0\n")))
   (define field-sub-manifest (lambda (token) (if (string=? (vector-ref EN 9) "") (manifest token) (package-manifest token))))
   ; spawn a forwarder -> spawn-actor's result: from an inline manifest in package mode; in file mode
   ; from a manifest file, deleted once spawned, after checking the code it runs (lux)

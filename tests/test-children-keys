@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/test-children-keys — the door and forwarders can't sign (lux): their manifests carry
+# tests/test-children-keys — the door and forwarders can't sign or run programs (lux): their manifests carry
 # [[handler]] type = "wisp-crypto" keys = [], since a child without the block keeps its spawner's
 # grant (wisp crypto.rs), and a node's grant is its store key. For each manifest the node writes,
 # a probe runs under it (its start file swapped, its filesystem pointed at the probe), spawned by a
@@ -22,7 +22,7 @@ ev '(msg-register)' >/dev/null; ev '(define on-message (lambda (e) (bytes->strin
 ev '(key-new "t")' >/dev/null
 ev '(require server "vendor/field/server.wisp")' >/dev/null
 ev "(field-subscribe-enable \"$T/root\" \"127.0.0.1:$N\" \"vendor/field\")" >/dev/null 2>&1 || true
-probe='(error (string-append "probe " (match (sign "t" "00") ((ok v) "signed") ((err e) "refused")) " " (match (key-new "probe-made") ((ok v) "made") ((err e) "refused"))))'
+probe='(error (string-append "probe " (match (sign "t" "00") ((ok v) "signed") ((err e) "refused")) " " (match (key-new "probe-made") ((ok v) "made") ((err e) "refused")) " " (match (process-run "df" (list "--output=avail" ".")) ((ok v) "ran") ((err e) "refused"))))'
 for f in door.wisp forwarder.wisp; do printf '%s\n' "$probe" > "$T/root/probe/$f"; done
 TOK=0123456789abcdef0123456789abcdef
 "$TR" -p "$P" eval "$s" "(field-door-manifest \"$T/root\" \"$TOK\" \"127.0.0.1:$N\")" > "$T/door.toml"
@@ -48,13 +48,16 @@ run() {   # run MANIFEST -> the probe's report
     [ -n "$after" ] && break; sleep 0.25
   done
   sleep 0.5
-  "$TR" -p "$P" read "$s" --after 0 | tail -n +"$((before + 1))" | grep -o "probe [a-z]* [a-z]*" | tail -1; }
+  "$TR" -p "$P" read "$s" --after 0 | tail -n +"$((before + 1))" | grep -o "probe [a-z]* [a-z]* [a-z]*" | tail -1; }
 for m in door fwd $([ $PKG = 1 ] && echo pkg-door pkg-fwd); do
   check "$m: the manifest names no key (wisp-crypto keys = [])" "$(grep -q '^keys = \[\]$' "$T/$m.toml" && grep -q 'type = "wisp-crypto"' "$T/$m.toml" && echo 1)"
   got=$(run "$T/$m.toml")
-  check "$m: a child under it can't sign or make a key" "$([ "$got" = "probe refused refused" ] && echo 1)" "$got"
+  check "$m: a child under it can't sign, make a key or run a program" "$([ "$got" = "probe refused refused refused" ] && echo 1)" "$got"
   python3 -c "import sys; s=open(sys.argv[1]).read(); open(sys.argv[2],'w').write(s.replace('[[handler]]\ntype = \"wisp-crypto\"\nkeys = []\n',''))" "$T/$m.toml" "$T/$m-open.toml"
   got=$(run "$T/$m-open.toml")
-  check "$m: without the block the same probe signs (it inherits)" "$([ "$got" = "probe signed made" ] && echo 1)" "$got"
+  check "$m: without the wisp-crypto block the same probe signs (it inherits)" "$([ "$got" = "probe signed made refused" ] && echo 1)" "$got"
+  python3 -c "import sys; s=open(sys.argv[1]).read(); open(sys.argv[2],'w').write(s.replace('[[handler]]\ntype = \"process\"\nallowed_programs = []\nmax_processes = 0\n',''))" "$T/$m.toml" "$T/$m-proc.toml"
+  got=$(run "$T/$m-proc.toml")
+  check "$m: without the process block it runs df (it inherits the node's process grant)" "$([ "$got" = "probe refused refused ran" ] && echo 1)" "$got"
 done
 [ $fails = 0 ] && echo "test-children-keys: ok" || { echo "test-children-keys: FAILED"; exit 1; }
