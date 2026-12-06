@@ -20,7 +20,9 @@ templates (file mode's and package mode's) now carry `[[handler]] type = "proces
 run df; with the process block removed the same probe runs it. Found checking the children of the
 sup node's package (sup PR 28): of the node's other grants, a child also keeps its store (the
 content-addressed store handler), which the templates can't close without knowing its path. The
-field never uses that handler, so a node's manifest should simply not grant it.
+field never uses that handler, but a node's manifest must still name a store of its own: a service
+without a store block keeps the daemon's whole store (experiment lib/grant.wisp requires it). So a
+node names an empty directory, and its door and forwarders share that empty store.
 
 ## v0.1.13 — 2026-12-05
 
