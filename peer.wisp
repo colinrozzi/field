@@ -317,6 +317,12 @@
     (if (null? ls) acc
       (let (l (retry-one remote local now (car ls)))
         (retry-lines remote local now (cdr ls) (if (string=? l "") acc (string-append acc l "\n")))))))
+  ; is any refusal transient and due ("<id> transient <tries> <next> ...", next <= now)?
+  (define transient-due? (lambda (ls now)
+    (if (null? ls) 0
+      (let (w (split-from (car ls) b-space 0 (list)))
+        (if (and (< 3 (length w)) (string=? (list-get w 1) "transient") (<= (digits-from (list-get w 3) 0 0) now)) 1
+          (transient-due? (cdr ls) now))))))
   (define retry-refused (lambda (name remote local)
     (let (ls (refused-lines name))
       (if (null? ls) "none" (fs-write (refused-path name) (retry-lines remote local (now-s) ls ""))))))
@@ -507,18 +513,21 @@
                   (tcp-send c (string-append "sub " (if (string=? after "") "-" after) " "
                                              (if (null? wants) "-" (join-commas wants "")) "\n"))
                   "subscribed"))))))))))
-  ; a slow tick: subscribe again if the stream closed, copy pending blobs, retry refusals
+  ; a slow tick: subscribe again if the stream closed, copy pending blobs, retry refusals. It dials
+  ; when blobs are pending or a transient refusal is due: following never passes through pull-on,
+  ; which retries them, so without this a refusal made transient by a missing rule or parent stayed
+  ; refused while the peer followed (the desktop, 12-06: three of server3's approve events)
   (define peer-follow-tick (lambda (name remote-addr local-addr wants)
     (let (f (peer-follow name remote-addr local-addr wants))
       (begin
-        (match (fs-read-text (blobs-path name))
-          ((ok t) (if (string=? t "") 0
-            (match (peer-dial remote-addr)
-              ((err e) 0)
-              ((ok r) (match (peer-dial local-addr)
-                        ((err e) (tcp-close r))
-                        ((ok l) (begin (settle-blobs name r l (list)) (retry-refused name r l) (tcp-close r) (tcp-close l))))))))
-          ((err e) 0))
+        (if (or (= (match (fs-read-text (blobs-path name)) ((ok t) (if (string=? t "") 0 1)) ((err e) 0)) 1)
+                (= (transient-due? (refused-lines name) (now-s)) 1))
+          (match (peer-dial remote-addr)
+            ((err e) 0)
+            ((ok r) (match (peer-dial local-addr)
+                      ((err e) (tcp-close r))
+                      ((ok l) (begin (settle-blobs name r l (list)) (retry-refused name r l) (tcp-close r) (tcp-close l))))))
+          0)
         (with-refused name f)))))
 
   ; Open both connections and pull until caught up or PULLS pages -> a label:
