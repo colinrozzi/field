@@ -1,0 +1,64 @@
+# The gate's manifest template (0308): field-gate.wasm is bundled against this file, so it imports
+# exactly these handlers' interfaces. A node's public door: TLS on @LISTEN@, the key challenge, and
+# only the peers in gate-keys relayed to the local node at @STORE@ (gate.wisp). A host writes its own
+# manifest from it, the same handler types, every grant stated, the @NAMES@ filled in:
+#   @PACKAGE@  where the host put field-gate.wasm
+#   @KEY@      the gate's own key: it signs only the gate's nonces
+#   @STORE@    the local node's door (loopback)
+#   @LISTEN@   the public address
+#   @CERT@ @TLSKEY@  the server certificate and key; theater requires a child's to be its
+#              spawner's exactly (under colinrozzi/root, root's own)
+#   @STATE@    the filesystem handler's root: the host root actor's own ("/" under colinrozzi/root)
+#   @DIR@      its directory under it, no leading /: gate-keys, installed by the host, read-only
+#              to the gate, and gate/, its state, the only path it writes
+# tcp listens on @LISTEN@ and connects to @STORE@ only; no process, no runtime, no messages.
+name = "field-gate"
+version = "0.1.0"
+package = "@PACKAGE@"
+initial_state = "start field/gate-package.wisp\narg me @KEY@\narg store @STORE@\narg listen @LISTEN@\narg dir @DIR@"
+
+[[handler]]
+type = "self"
+
+[[handler]]
+type = "timer"
+
+[[handler]]
+type = "filesystem"
+path = "@STATE@"
+
+[[handler]]
+type = "message-server"
+senders = []
+
+[[handler]]
+type = "tcp"
+allowed_listen = ["@LISTEN@"]
+allowed_connect = ["@STORE@"]
+# the gate upgrades each connection itself, with its read loop's handshake deadline (gate.wisp's
+# gate-connection, set-active "active-tls"), so theater mustn't handshake first on accept
+server_tls = { enabled = true, cert = "@CERT@", key = "@TLSKEY@", auto_handshake = false }
+
+[[handler]]
+type = "keys"
+keys = ["@KEY@"]
+
+[[handler]]
+type = "process"
+allowed_programs = []
+max_processes = 0
+
+# theater matches a policy's paths against the actor's own root and narrows a child's by path text
+# against its spawner's (ticket 0287), so the gate is rooted as its host root is, with that root's
+# path text: it reads its directory and writes only its state under it
+[permission_policy.file_system]
+type = "restrict"
+[permission_policy.file_system.config]
+read = true
+write = true
+execute = false
+allowed_paths = ["/@DIR@"]
+write_paths = ["/@DIR@/gate"]
+
+[permission_policy.runtime]
+type = "disallow"

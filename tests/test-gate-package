@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# tests/test-gate-package — the gate as a package (0308): gate-package.wisp and the modules it loads
+# bundled against package/field-gate.toml, and spawned from that template filled in as a host fills
+# it, on daemon A under real TLS (as tests/test-gate); daemon B runs node m and the peer.
+#   - a key in the gate's gate-keys gets through, and peer-pull copies n's event to m
+#   - a key not listed is refused
+#   - the gate made its own key, and keeps its connection state under <dir>/gate, nowhere else
+#   tests/test-gate-package   (THEATER_REPL: v0.1.65+ with bundle; openssl on PATH)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+command -v openssl >/dev/null || { echo "test-gate-package: needs openssl"; exit 2; }
+"$H/tests/has-key-handler" "$TR"; case $? in 0) ;; 2) echo "test-gate-package: skipped (this theater-repl's bundler doesn't know the keys handler)"; exit 0 ;;
+  *) echo "test-gate-package: FAILED (can't tell whether this theater-repl has the key handler)"; exit 1 ;; esac
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); PA=$(free); PB=$(free)
+trap '"$TR" -p "$PA" down >/dev/null 2>&1; "$TR" -p "$PB" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/tls"
+( cd "$T/tls" && {
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 2 -subj "/CN=field test CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+  openssl req -newkey rsa:2048 -nodes -keyout key.pem -out srv.csr -subj "/CN=localhost"
+  printf 'subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > ext
+  openssl x509 -req -in srv.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out cert.pem -days 2 -extfile ext
+} >/dev/null 2>&1 ) || { echo "test-gate-package: openssl couldn't make the test certificates"; exit 2; }
+daemon() {   # daemon NAME PORT TLS-TOML
+  mkdir -p "$T/$1/root/vendor/field" "$T/$1/keys"; cp "$H"/*.wisp "$T/$1/root/vendor/field/"
+  printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n%s' "$T/$1/root" "$T/$1/keys" "$3" > "$T/$1/config.toml"
+  "$TR" -p "$2" --config "$T/$1/config.toml" serve > "$T/$1/daemon.log" 2>&1 &
+  for i in $(seq 1 40); do "$TR" -p "$2" list >/dev/null 2>&1 && return; sleep 0.25; done; }
+daemon a "$PA" "$(printf '[tcp.server_tls]\ncert = "%s"\nkey = "%s"\n' "$T/tls/cert.pem" "$T/tls/key.pem")"
+daemon b "$PB" "$(printf '[tcp.client_tls]\nca_cert = "%s"\n' "$T/tls/ca.pem")"
+fails=0; fail() { echo "FAIL $*"; fails=$((fails + 1)); }
+start() {   # start PORT NAME DIR FORMS: a session whose store directory is DIR, running FORMS
+  local s; s=$("$TR" -p "$1" new "$2")
+  printf '(require paths "vendor/field/paths.wisp")\n(field-dir-set! "%s")\n(event-buffer 64)\n%s\n' "$3" "$4" | "$TR" -p "$1" eval "$s" - >/dev/null 2>&1
+  echo "$s"; }
+ev() { "$TR" -p "$1" eval "$2" "$3" 2>&1; }
+waitport() { for i in $(seq 1 40); do ss -ltn | grep -q ":$1 " && return; sleep 0.25; done; }
+NN=$(free); NM=$(free); G=$(free); G2=$(free)
+start "$PA" node-n n "$("$H/tests/node-start" x "$NN" "$T/a/root")" >/dev/null; waitport "$NN"
+start "$PB" node-m m "$("$H/tests/node-start" x "$NM" "$T/b/root")" >/dev/null; waitport "$NM"
+KA=$("$TR" -p "$PA" new keys); KB=$("$TR" -p "$PB" new keys)
+key() { ev "$1" "$2" "(match (key-public \"$3\") ((ok p) p) ((err e) (match (key-new \"$3\") ((ok p) p) ((err x) \"\"))))" | tr -d '"'; }
+key "$PA" "$KA" gatekey >/dev/null; W=$(key "$PA" "$KA" writer)
+PK=$(key "$PB" "$KB" peerkey); key "$PB" "$KB" stranger >/dev/null
+mkdir -p "$T/a/root/n" "$T/a/root/n2"
+printf 'peerkey %s\n' "$PK" > "$T/a/root/n/gate-keys"; cp "$T/a/root/n/gate-keys" "$T/a/root/n2/gate-keys"
+# the gate package, bundled against its template, then spawned from it filled in
+mkdir -p "$T/pkg/field" "$T/a/root/gp/gate"
+for f in gate-package gate paths; do cp "$H/$f.wisp" "$T/pkg/field/"; done
+"$TR" bundle --manifest "$H/package/field-gate.toml" "$T/field-gate" "$T/pkg" field/gate-package.wisp field/gate.wisp field/paths.wisp >/dev/null \
+  || { echo "test-gate-package: FAILED (bundle)"; exit 1; }
+printf 'peerkey %s\n' "$PK" > "$T/a/root/gp/gate-keys"
+sed -e "s|@PACKAGE@|$T/field-gate.wasm|g" -e "s|@KEY@|gpkey|g" -e "s|@STORE@|127.0.0.1:$NN|g" -e "s|@LISTEN@|127.0.0.1:$G|g" \
+    -e "s|@CERT@|$T/tls/cert.pem|g" -e "s|@TLSKEY@|$T/tls/key.pem|g" -e "s|@STATE@|$T/a/root|g" -e "s|@DIR@|gp|g" \
+    "$H/package/field-gate.toml" > "$T/gate.toml"
+BA=$("$TR" -p "$PA" new boot)
+"$TR" -p "$PA" eval "$BA" "(spawn-actor \"$T/gate.toml\")" > "$T/spawn"
+waitport "$G"
+ss -ltn | grep -q ":$G " || fail "the gate package didn't listen: $(cut -c1-300 "$T/spawn")"
+# an event on node n, to be copied through the gate
+EID=$(python3 -I - "$TR" "$PA" "$KA" "$NN" "$W" <<'PY'
+import hashlib, socket, subprocess, sys, time
+tr, port, sess, node, w = sys.argv[1:]
+body = "through the gate package"
+text = f"field 1\nauthor {w}\nscope x/gate\nkind x.note\ntime {int(time.time() * 1000)}\nbody {len(body)}\n{body}"
+eid = hashlib.sha256(text.encode()).hexdigest()
+sig = subprocess.run([tr, "-p", port, "eval", sess, f'(match (sign "writer" "{eid}") ((ok v) v) ((err e) e))'], capture_output=True, text=True).stdout.strip().strip('"')
+c = socket.create_connection(("127.0.0.1", int(node))); c.sendall(f"admit {sig} {len(text.encode())}\n".encode() + text.encode())
+assert c.recv(4096).startswith(b"ok"); print(eid)
+PY
+)
+sleep 1.5
+PE=$(start "$PB" peer peerstate '(require peer "vendor/field/peer.wisp")
+(fs-mkdir "peerstate") (fs-mkdir "peerstate/peers")')
+dial() { ev "$PB" "$PE" "(match (peer-dial \"$1\") ((ok c) (begin (tcp-close c) \"dialed\")) ((err e) e))"; }
+got=$(dial "tls:localhost:127.0.0.1:$G:peerkey"); [ "$got" = dialed ] || fail "a listed key didn't get through the gate package: $got"
+r=""; for i in $(seq 1 20); do r=$(ev "$PB" "$PE" "(peer-pull \"through\" \"tls:localhost:127.0.0.1:$G:peerkey\" \"127.0.0.1:$NM\" (list))"); [ "$r" = more ] || break; done
+python3 -c "
+import socket,sys; c=socket.create_connection(('127.0.0.1',$NM)); c.sendall(b'get $EID\n'); sys.exit(0 if c.recv(8).startswith(b'ok') else 1)" \
+  || fail "peer-pull through the gate package didn't copy n's event to m ($r)"
+got=$(dial "tls:localhost:127.0.0.1:$G:stranger"); [ "$got" = refused ] || fail "an unlisted key wasn't refused: $got"
+[ -s "$T/a/keys/gpkey.key" ] || fail "the gate package didn't make its own key (gpkey): $(ls "$T/a/keys")"
+[ -z "$(find "$T/a/root" -newer "$T/gate.toml" -type f -not -path "$T/a/root/gp/gate/*" -not -path "$T/a/root/n/*" -not -path "$T/a/root/m/*" | grep -v '/peerstate/\|/vendor/' | head -3)" ] \
+  || fail "the gate wrote outside gp/gate: $(find "$T/a/root" -newer "$T/gate.toml" -type f -not -path "$T/a/root/gp/gate/*" -not -path "$T/a/root/n/*" | head -3)"
+[ $fails = 0 ] && echo "test-gate-package: ok" || { echo "test-gate-package: FAILED ($fails)"; exit 1; }

@@ -29,14 +29,16 @@
       '';
       node = bundle "field-node" [ "node" "server" "store" "subscribe" "door" "forwarder" "paths" "idmodel" "eventmodel" ];
       peer = bundle "field-peer" [ "peer-package" "peer" "paths" ];
+      gate = bundle "field-gate" [ "gate-package" "gate" "paths" ];
       # what a host installs, and what a release publishes: both packages, their sha256s, and the
       # manifest templates they were bundled against
       packages = pkgs.runCommand "field-packages" { } ''
         mkdir -p $out
-        cp ${node}/field-node.wasm ${peer}/field-peer.wasm $out/
+        cp ${node}/field-node.wasm ${peer}/field-peer.wasm ${gate}/field-gate.wasm $out/
         cp ${./package/field-node.toml} $out/field-node.toml
         cp ${./package/field-peer.toml} $out/field-peer.toml
-        (cd $out && sha256sum field-node.wasm > field-node.wasm.sha256 && sha256sum field-peer.wasm > field-peer.wasm.sha256)
+        cp ${./package/field-gate.toml} $out/field-gate.toml
+        (cd $out && for p in field-node field-peer field-gate; do sha256sum $p.wasm > $p.wasm.sha256; done)
       '';
     in
     {
@@ -45,6 +47,7 @@
         default = packages;
         field-node = node;
         field-peer = peer;
+        field-gate = gate;
       };
     };
 }
