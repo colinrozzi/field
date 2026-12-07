@@ -11,9 +11,9 @@ permissions:
 env:
   # the theater-repl these tests run on: a release with relative requires (wisp #157) and [tcp.client_tls] ca_cert (#161, for test-gate) and set-active "active-tls" (v0.1.52, for the gate) and start args (v0.1.56) bundle (v0.1.58, tests/test-package builds the node's package) and the key handler (v0.1.65+, package mode), checked
   # by size and sha256 before it runs, not by its tag alone (lux; tags can move)
-  THEATER_REPL_VERSION: v0.1.66
-  THEATER_REPL_SHA256: 6400533b6fa76a26a5568c4154deb359d769cc2a7e1da11ab13035119154ff0b
-  THEATER_REPL_SIZE: "39226936"
+  THEATER_REPL_VERSION: v0.1.68
+  THEATER_REPL_SHA256: b725f915622b1f43b6fc218433df3f61e6ea877dcc1e1b011ea5997c1e28ee4e
+  THEATER_REPL_SIZE: "39673368"
 jobs:
   tests:
     runs-on: ubuntu-24.04
