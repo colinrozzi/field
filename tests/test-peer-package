@@ -13,9 +13,9 @@ H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
 free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 T=$(mktemp -d); P=$(free); NA=$(free); NB=$(free)
 trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
-mkdir -p "$T/kp"; printf '(+ 1 1)\n' > "$T/kp/x.wisp"
-printf 'name = "k"\nversion = "0.1.0"\npackage = "built-in"\n[[handler]]\ntype = "keys"\nkeys = []\n' > "$T/kp/m.toml"
-"$TR" bundle --manifest "$T/kp/m.toml" "$T/kp/out" "$T/kp" x.wisp >/dev/null 2>&1 || { echo "test-peer-package: skipped (needs the key handler, wisp #178)"; exit 0; }
+"$H/tests/has-key-handler" "$TR"
+case $? in 0) ;; 2) echo "test-peer-package: skipped (needs the key handler, wisp #178)"; exit 0 ;;
+  *) echo "test-peer-package: FAILED (can't tell whether this theater-repl has the key handler)"; exit 1 ;; esac
 mkdir -p "$T/root/vendor/field" "$T/root/peer" "$T/keys" "$T/pkg/field"; cp "$H"/*.wisp "$T/root/vendor/field/"
 for f in peer-package peer paths store idmodel eventmodel; do cp "$H/$f.wisp" "$T/pkg/field/"; done
 printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"

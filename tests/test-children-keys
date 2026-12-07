@@ -32,10 +32,9 @@ TOK=0123456789abcdef0123456789abcdef
 # as generated. Package mode runs on the key handler (theater:simple/keys, wisp #178), so its cases
 # need a theater-repl that knows it: one whose bundler takes a manifest granting keys. On such a
 # runtime wisp-crypto is gone, so a left-out keys block isn't inherited (KEYS=1).
-PKG=1
-mkdir -p "$T/kp"; printf '(+ 1 1)\n' > "$T/kp/x.wisp"
-printf 'name = "k"\nversion = "0.1.0"\npackage = "built-in"\n[[handler]]\ntype = "keys"\nkeys = []\n' > "$T/kp/m.toml"
-"$TR" bundle --manifest "$T/kp/m.toml" "$T/kp/out" "$T/kp" x.wisp >/dev/null 2>&1 || { PKG=0; echo "skip package mode (needs the key handler, wisp #178)"; }
+"$H/tests/has-key-handler" "$TR"
+case $? in 0) PKG=1 ;; 2) PKG=0; echo "skip package mode (needs the key handler, wisp #178)" ;;
+  *) echo "test-children-keys: FAILED (can't tell whether this theater-repl has the key handler)"; exit 1 ;; esac
 KEYS=$PKG
 # the forwarder's package manifest comes from subscribe.wisp in a session of its own (requiring it
 # beside server.wisp clashes on their shared names)

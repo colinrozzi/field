@@ -29,6 +29,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      # nix, so the bundler (v0.1.65+) can compose granite-crypto: it runs wasm-merge from binaryen,
+      # or `nix shell nixpkgs#binaryen` when binaryen isn't installed. tests/has-key-handler fails,
+      # never skips, if a bundle can't be built
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       - name: theater-repl, pinned
         run: |
           set -eu

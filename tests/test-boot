@@ -26,9 +26,8 @@ BA=$("$TR" -p "$P" eval "$B" '(self)' | tr -d '"')
 # a runtime with the key handler (theater:simple/keys, wisp #178) inherits no keys: the node's own
 # key must be granted by name, as server3's node.toml will when its runtime moves (0305); before it,
 # a left-out wisp-crypto block kept the boot session's keys
-mkdir -p "$T/kp"; printf '(+ 1 1)\n' > "$T/kp/x.wisp"
-printf 'name = "k"\nversion = "0.1.0"\npackage = "built-in"\n[[handler]]\ntype = "keys"\nkeys = []\n' > "$T/kp/m.toml"
-KEYS=0; "$TR" bundle --manifest "$T/kp/m.toml" "$T/kp/out" "$T/kp" x.wisp >/dev/null 2>&1 && KEYS=1
+"$H/tests/has-key-handler" "$TR"
+case $? in 0) KEYS=1 ;; 2) KEYS=0 ;; *) echo "test-boot: FAILED (can't tell whether this theater-repl has the key handler)"; exit 1 ;; esac
 node() {   # node NAME PORT SENDERS [MONITOR]: a node actor under node.toml's grants -> its start report
   FIELD_SERVE=door "$H/tests/node-start" "$1" "$2" "$T/root" "$1" \
     | sed 's|^(field-node-serve \(.*\))$|(define R (field-node-serve \1))\n(fs-write "out-'"$1"'" (match R ((ok a) (string-append "ok " a)) ((err e) (string-append "err " e))))|' > "$T/root/serve-$1.wisp"

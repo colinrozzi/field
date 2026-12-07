@@ -15,10 +15,9 @@ PKG=${FIELD_PACKAGE:-}
 if [ -z "$PKG" ]; then
   "$TR" bundle --help >/dev/null 2>&1 || { echo "test-package: skipped (this theater-repl has no bundle; v0.1.58+)"; exit 0; }
   # a package runs on the key handler (wisp #178): its bundler must know the keys handler
-  kp=$(mktemp -d); printf '(+ 1 1)\n' > "$kp/x.wisp"
-  printf 'name = "k"\nversion = "0.1.0"\npackage = "built-in"\n[[handler]]\ntype = "keys"\nkeys = []\n' > "$kp/m.toml"
-  "$TR" bundle --manifest "$kp/m.toml" "$kp/out" "$kp" x.wisp >/dev/null 2>&1 || { rm -rf "$kp"; echo "test-package: skipped (needs the key handler, wisp #178)"; exit 0; }
-  rm -rf "$kp"
+  "$H/tests/has-key-handler" "$TR"
+  case $? in 0) ;; 2) echo "test-package: skipped (needs the key handler, wisp #178)"; exit 0 ;;
+    *) echo "test-package: FAILED (can't tell whether this theater-repl has the key handler)"; exit 1 ;; esac
 fi
 free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 T=$(mktemp -d); P=$(free); N=$(free)
