@@ -1,7 +1,7 @@
 name: release
 
 # A pushed tag vX.Y.Z, pushed by colinrozzi: build with a read-only token, then publish release
-# vX.Y.Z with field-node.wasm, field-peer.wasm, their sha256s and the manifest templates they were
+# vX.Y.Z with field-node.wasm, field-peer.wasm, field-gate.wasm, their sha256s and the manifest templates they were
 # bundled against (package/), built by nix from the tagged commit; anyone can rebuild the same bytes
 # (nix build github:colinrozzi/field/vX.Y.Z#packages). As colinrozzi/root's release: the write token
 # never runs the build, and a release is never replaced (immutable releases on). The tests ran on
@@ -57,8 +57,10 @@ jobs:
           fi
           node=$(cut -d' ' -f1 dist/field-node.wasm.sha256)
           peer=$(cut -d' ' -f1 dist/field-peer.wasm.sha256)
+          gate=$(cut -d' ' -f1 dist/field-gate.wasm.sha256)
           gh release create "$tag" -R "$GITHUB_REPOSITORY" --verify-tag --title "field $tag" \
-            --notes "field-node.wasm sha256: $node. field-peer.wasm sha256: $peer. Rebuild: nix build github:$GITHUB_REPOSITORY/$tag#packages" \
+            --notes "field-node.wasm sha256: $node. field-peer.wasm sha256: $peer. field-gate.wasm sha256: $gate. Rebuild: nix build github:$GITHUB_REPOSITORY/$tag#packages" \
             dist/field-node.wasm dist/field-node.wasm.sha256 dist/field-peer.wasm dist/field-peer.wasm.sha256 \
-            dist/field-node.toml dist/field-peer.toml
-          printf '### field %s\n\nfield-node.wasm sha256 `%s`\n\nfield-peer.wasm sha256 `%s`\n' "$tag" "$node" "$peer" >> "$GITHUB_STEP_SUMMARY"
+            dist/field-gate.wasm dist/field-gate.wasm.sha256 \
+            dist/field-node.toml dist/field-peer.toml dist/field-gate.toml
+          printf '### field %s\n\nfield-node.wasm sha256 `%s`\n\nfield-peer.wasm sha256 `%s`\n\nfield-gate.wasm sha256 `%s`\n' "$tag" "$node" "$peer" "$gate" >> "$GITHUB_STEP_SUMMARY"

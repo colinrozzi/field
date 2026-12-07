@@ -10,6 +10,18 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.28 — unreleased
+
+- **The gate as a package** (0308; ilse). gate-package.wisp is the gate's start file (args me,
+  store, listen, dir), and package/field-gate.toml its template, so `nix build .#packages` and
+  each release now carry field-gate.wasm too. The gate makes its own nonce key if it's missing.
+  It reads `<dir>/gate-keys`, which its host installs read-only to it (the restrict writes only
+  `<dir>/gate`), listens on its public address, connects only to the local node, and serves its
+  host root's certificate (theater requires a child's server_tls to be its spawner's), with
+  auto_handshake off, since gate.wisp upgrades each connection itself. tests/test-gate-package
+  bundles it against the template and checks that a listed key gets through and pulls, an
+  unlisted one is refused, the gate made its key, and it wrote only under `<dir>/gate`.
+
 ## v0.1.27 — unreleased
 
 - **The gate's sends have a deadline** (ilse; ticket 4f752f4a). gate-serve sets a 5 s write timeout,
