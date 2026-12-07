@@ -34,14 +34,13 @@ From release-0.1: v0.1.17 plus package mode on the key handler, a peer as a pack
   syncs two nodes both ways.
 - CI's pin is v0.1.66 (the key handler); WISP stays v0.1.55 for file mode.
 
-## v0.1.19 — 2026-12-06
+## v0.1.19 — 2026-12-06 (with #88)
 
-From release-0.1 (after v0.1.18 if that's first): server3's node runs with 8x the step limit,
-`(step-limit 8000000)` in server3/serve-field.wisp. A pull's reply is built by string-append, so its
-cost grows with the square of a page's bytes; after the desktop's 2,450-event catch-up, live's pull
-pages (64 events, ~50 KB) passed the 1,000,000-step limit, every pull on server3 failed ("the node
-is unreachable" at the door's timeout), and colin's page stopped updating. Relief only: bounded pages
-that never copy quadratically are the fix, and the desktop's node has the same limit.
+server3's node runs with twice the step limit, `(step-limit 2000000)` in server3/serve-field.wisp:
+margin while a pull's reply is still built by string-append, whose cost grows with the square of a
+page's bytes. Kept modest, since the step limit also bounds how long one request can hold the node,
+which the gate reaches (lux). The outage itself (every pull on server3 failing after the desktop's
+2,450-event catch-up) was v0.1.16's header checks run on every stored event read, which #88 removes.
 
 ## v0.1.17 — 2026-12-06
 
