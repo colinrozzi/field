@@ -10,6 +10,16 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.20 — unreleased
+
+- **pull and after pages are bounded** (ec78afbf; ilse, remy). A page takes whole seen events while
+  the reply stays within 16 KB (the first is always taken, so one larger event still goes alone);
+  the cursor is the last seen event included and more says the rest follows. The walk is lazy, one
+  seen event at a time, and reads each of this store's own seen events by its body alone
+  (field-seen-read), not the full parse. A page's busiest evaluation went from about 750,000 steps
+  (v0.1.19) to about 100,000-210,000; tests/test-pages measures it and checks pull and after return
+  every event once across pages.
+
 ## v0.1.19 — 2026-12-06
 
 v0.1.18 plus one fix: server3's node answers pulls again.
