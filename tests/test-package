@@ -26,7 +26,7 @@ mkdir -p "$T/root" "$T/keys"
 if [ -z "$PKG" ]; then
   FILES="node server store subscribe door forwarder paths idmodel eventmodel"
   mkdir -p "$T/pkg/field"; for f in $FILES; do cp "$H/$f.wisp" "$T/pkg/field/"; done
-  "$TR" bundle "$T/field-node" "$T/pkg" $(for f in $FILES; do printf 'field/%s.wisp ' "$f"; done) >/dev/null \
+  "$TR" bundle --manifest "$H/package/field-node.toml" "$T/field-node" "$T/pkg" $(for f in $FILES; do printf 'field/%s.wisp ' "$f"; done) >/dev/null \
     || { echo "test-package: FAILED (bundle)"; exit 1; }
   PKG="$T/field-node.wasm"
 fi
@@ -35,44 +35,10 @@ printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "
 for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
 B=$("$TR" -p "$P" new boot)
 "$TR" -p "$P" eval "$B" '(key-new "t")' >/dev/null
-cat > "$T/node.toml" <<M
-name = "field-node"
-version = "0.1.0"
-package = "$PKG"
-initial_state = "start field/node.wisp\\narg store t\\narg listen 127.0.0.1:$N\\narg package $PKG\\narg src field"
-[permission_policy.runtime]
-type = "restrict"
-[permission_policy.runtime.config]
-inspect = false
-mutate = false
-children = true
-[[handler]]
-type = "filesystem"
-path = "$T/root"
-[[handler]]
-type = "message-server"
-senders = ["children"]
-[[handler]]
-type = "runtime"
-[[handler]]
-type = "tcp"
-allowed_listen = ["127.0.0.1:$N"]
-allowed_connect = []
-[[handler]]
-type = "timer"
-[[handler]]
-type = "lifecycle"
-[[handler]]
-type = "process"
-allowed_programs = ["df"]
-max_processes = 2
-[[handler]]
-type = "keys"
-keys = ["t"]
-[[handler]]
-type = "random"
-M
-"$TR" -p "$P" eval "$B" "(spawn-actor \"$T/node.toml\")" >/dev/null
+# the release's own manifest template (package/field-node.toml), filled in as a host fills it
+sed -e "s|@PACKAGE@|$PKG|g" -e "s|@KEY@|t|g" -e "s|@LISTEN@|127.0.0.1:$N|g" -e "s|@STATE@|$T/root|g" \
+  "$H/package/field-node.toml" > "$T/node.toml"
+"$TR" -p "$P" eval "$B" "(spawn-actor \"$T/node.toml\")" > "$T/spawn"
 for i in $(seq 1 40); do ss -ltn | grep -q ":$N " && break; sleep 0.25; done
 python3 -I - "$TR" "$P" "$B" "$N" <<'PY'
 import hashlib, socket, subprocess, sys, time
@@ -111,4 +77,14 @@ except Exception: pass
 check("and a live one", b.encode() in buf)
 sys.exit(1 if bad else 0)
 PY
-[ $? = 0 ] && echo "test-package: ok" || { echo "test-package: FAILED"; exit 1; }
+r=$?
+# the node stopped: under the template's lifecycle monitor = true its door is linked to it and ends
+# with it, freeing the address (lux; the 12-04 orphan door)
+G=$(grep -o '"[0-9a-f-]\{36\}"' "$T/spawn" | tr -d '"')
+# by its spawner, the boot session (`theater-repl stop` stops sessions only)
+"$TR" -p "$P" eval "$B" "(stop-actor \"$G\")" >/dev/null 2>&1
+for i in $(seq 1 40); do ss -ltn | grep -q ":$N " || break; sleep 0.25; done
+if [ -n "$G" ] && ! ss -ltn | grep -q ":$N " && ! (exec 3<>"/dev/tcp/127.0.0.1/$N") 2>/dev/null; then
+  echo "ok   the node stopped, its door ends and the address is free"
+else echo "FAIL the node stopped, its door ends and the address is free  (node $G; $(ss -ltn | grep ":$N " | head -1))"; r=1; fi
+[ $r = 0 ] && echo "test-package: ok" || { echo "test-package: FAILED"; exit 1; }
