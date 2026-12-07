@@ -10,7 +10,7 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## unreleased
+## v0.1.31 — 2026-12-07
 
 - **A seen event's scope names its store, not its directory** (ticket d4dd917a; ilse). store.wisp
   scopes seen events `field/seen/<store>` wherever the store keeps its files. Since 0268 the scope
