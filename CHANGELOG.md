@@ -21,7 +21,7 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
   a ~276 KB one ran the peer out of memory. tests/test-peer-blobs (two fake nodes, ten blobs, one
   of 300 KB): on v0.1.25 an erroring has-blob fetches all ten in one pass.
 
-## v0.1.25 — unreleased
+## v0.1.25 — 2026-12-06
 
 - **A retry pass asks a bounded batch** (0315; ilse). peer.wisp's retry-refused asks at most 20 due
   refusals a pass, in recorded order (a parent comes back before the children waiting on it), and
