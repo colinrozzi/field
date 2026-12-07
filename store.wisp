@@ -157,20 +157,22 @@
 
   ; An event is (list id sig author scope kind time parents links body).
   (define nth (lambda (xs n) (list-get xs n)))
-  (define event-id (lambda (e) (nth e 0)))
-  (define event-sig (lambda (e) (nth e 1)))
-  (define event-author (lambda (e) (nth e 2)))
-  (define event-scope (lambda (e) (nth e 3)))
-  (define event-kind (lambda (e) (nth e 4)))
-  (define event-time (lambda (e) (nth e 5)))
-  (define event-parents (lambda (e) (nth e 6)))
-  (define event-links (lambda (e) (nth e 7)))
-  (define event-body (lambda (e) (nth e 8)))
+  ; e is what eventmodel's event-parse / event-read answer: (ok event) or (err why)
+  (define the-event (lambda (e) (match e ((ok v) v))))
+  (define event-id (lambda (e) (event.id (the-event e))))
+  (define event-sig (lambda (e) (event.sig (the-event e))))
+  (define event-author (lambda (e) (event.author (the-event e))))
+  (define event-scope (lambda (e) (event.scope (the-event e))))
+  (define event-kind (lambda (e) (event.kind (the-event e))))
+  (define event-time (lambda (e) (event.time (the-event e))))
+  (define event-parents (lambda (e) (event.parents (the-event e))))
+  (define event-links (lambda (e) (event.links (the-event e))))
+  (define event-body (lambda (e) (event.body (the-event e))))
 
   ; A failure is a one-element list holding the reason; an event has nine.
-  (define bad (lambda (why) (list (string-append "error: " why))))
-  (define bad? (lambda (e) (null? (cdr e))))
-  (define bad-reason (lambda (e) (car e)))
+  (define bad (lambda (why) (err (string-append "error: " why))))
+  (define bad? (lambda (e) (match e ((ok v) false) ((err why) true))))
+  (define bad-reason (lambda (e) (match e ((err why) why) ((ok v) ""))))
 
   ; canonical text -> an event, or a failure (eventmodel.wisp)
   (define parse (lambda (id sig text) (event-parse id sig text)))
@@ -354,7 +356,7 @@
                           (if (not (= (+ (+ j 1) n) (string-len t))) (bad "wrong body length")
                             (mk-seen id (substring t (+ j 1) (string-len t))))))))))
         ((err e) (bad "cannot read event"))))))
-  (define mk-seen (lambda (id body) (list id "" "" "" "" "" (list) (list) body)))
+  (define mk-seen (lambda (id body) (ok (event id "" "" "" "" "" (list-new string) (list-new string) body))))
   (define field-seen-read (lambda (id) (seen-read id)))
   (define field-seen-next (lambda (after) (seen-after after)))
 
