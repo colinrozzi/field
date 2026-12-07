@@ -175,9 +175,11 @@
   ; canonical text -> an event, or a failure (eventmodel.wisp)
   (define parse (lambda (id sig text) (event-parse id sig text)))
 
+  ; a stored event, read back: admitted already, so the canonical form is checked, not each header
+  ; again (event-read; the checks are admit's, and on every read they cost a pull page its steps)
   (define split-file (lambda (id file)
     (let (j (find-byte file b-nl 0))
-      (parse id (substring file 4 j) (substring file (+ j 1) (string-len file))))))
+      (event-read id (substring file 4 j) (substring file (+ j 1) (string-len file))))))
 
   ; the stored form: "sig <hex>\n" then the canonical text, or "" if absent
   (define field-file (lambda (id)

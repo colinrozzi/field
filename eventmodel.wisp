@@ -4,6 +4,11 @@
 ; at the field commit it pins, so the node and the signer read an event's text one way.
 ;   (event-parse id sig text) -> (list id sig author scope kind time parents links body), or
 ;                                (list "error: why") for text that isn't one canonical event
+;   (event-read id sig text)  -> the same, for text this store already admitted: the canonical form
+;                                only, not the header checks below (they ran at admit). Reading back
+;                                runs on every event a pull or a follow walks, and the checks cost
+;                                about as much again: a 64-event pull page ran out of the node's step
+;                                limit (server3, 12-06, from v0.1.15)
 ;   (event-encode author scope kind time parents links body) -> the canonical text (parents and
 ;                                links already sorted sets)
 ;   (scope-covers? prefix scope) -> 1 if scope is prefix or below it on a segment boundary
@@ -14,7 +19,7 @@
 ; link free text with no control character, at most 512. So no CR reaches a header, and a scope reads
 ; the same to the node, a signer and anything mapping it to a path or a prefix.
 (module eventmodel
-  (provide event-parse event-encode scope-covers?)
+  (provide event-parse event-read event-encode scope-covers?)
   (require list "std/list.wisp")
   (require str "std/str.wisp")
 
@@ -168,5 +173,6 @@
       (if (bad? e) e
         (let (why (headers-why (list-get e 2) (list-get e 3) (list-get e 4) (list-get e 5) (list-get e 6) (list-get e 7)))
           (if (string=? why "") e (bad why)))))))
+  (define event-read (lambda (id sig text) (parse id sig text)))
   (define event-encode (lambda (author scope kind time parents links body) (encode author scope kind time parents links body)))
 )
