@@ -5,7 +5,8 @@
 # answers each admit as a door does when its node is down, then comes up:
 #   - while it's down, a pull records no refusal and its cursor doesn't move
 #   - once it's up, the next pull copies everything
-#   - a refusal recorded final for that reason (before 0314) is asked again, and goes
+#   - a refusal recorded final for that reason (before 0314) is asked again, and goes; one whose
+#     reason only contains the words stays final (matched whole, lux)
 #   tests/test-peer-transient   (THEATER_REPL: a theater-repl with relative requires)
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
@@ -91,6 +92,12 @@ open(f"{T}/root/p/peers/ef.refused", "w").write(f"{ids[0]} final 0 0 {now - 100}
 r = pull()
 check("a refusal recorded final for 'the node is unreachable' is asked again, and goes",
       read(f"{T}/root/p/peers/ef.refused").strip() == "" and accepted() == 4, f"{r}; refused {read(f'{T}/root/p/peers/ef.refused')!r}; accepted {accepted()}")
+# matched whole, not as a substring: a final refusal whose reason only contains the words stays
+quoted = f"{ids[1]} final 0 0 {now - 100} admit: rules refuse x/the node is unreachable"
+open(f"{T}/root/p/peers/ef.refused", "w").write(quoted + "\n")
+r = pull()
+check("a final refusal whose reason only quotes 'the node is unreachable' stays final",
+      read(f"{T}/root/p/peers/ef.refused").strip() == quoted and accepted() == 4, f"{r}; refused {read(f'{T}/root/p/peers/ef.refused')!r}")
 sys.exit(1 if bad else 0)
 PY
 [ $? = 0 ] && echo "test-peer-transient: ok" || { echo "test-peer-transient: FAILED"; exit 1; }

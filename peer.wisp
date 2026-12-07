@@ -271,9 +271,18 @@
   ; tick asks again, so only a node's own refusal can ever turn final (12-05: 53 'unreachable' were
   ; recorded final, and ~550 children then refused 'missing parent')
   (define TRANSPORT (list "no reply" "short reply" "the node is unreachable" "the node gave no answer"))
+  ; matched whole ("X" or "admit: X"), never as a substring, so a refusal whose reason quotes
+  ; something can't pass for transport and be retried forever (lux)
   (define transport-why? (lambda (why ts)
-    (if (null? ts) 0 (if (= (has-sub why (car ts) 0) 1) 1 (transport-why? why (cdr ts))))))
+    (if (null? ts) 0
+      (if (or (string=? why (car ts)) (string=? why (string-append "admit: " (car ts)))) 1
+        (transport-why? why (cdr ts))))))
   (define transport? (lambda (why) (transport-why? why TRANSPORT)))
+  ; a refused line's reason: what follows "<id> <class> <tries> <next> <first> "
+  (define line-why (lambda (l) (after-spaces l 0 5)))
+  (define after-spaces (lambda (l i n)
+    (if (= n 0) (substring l i (string-len l))
+      (let (j (find-byte l b-space i)) (if (< j 0) "" (after-spaces l (+ j 1) (- n 1)))))))
   ; why without line breaks, for a one-line record
   (define one-line (lambda (s i acc)
     (if (>= i (string-len s)) acc
@@ -318,7 +327,7 @@
     (let (w (split-from l b-space 0 (list)))
       (if (< (length w) 6) 0
         (if (string=? (list-get w 1) "transient") (if (<= (digits-from (list-get w 3) 0 0) now) 1 0)
-          (transport? l))))))
+          (transport? (line-why l)))))))
   (define retry-one (lambda (remote local now l)
     (let (w (split-from l b-space 0 (list)))
       (if (= (line-due? l now) 0) l
