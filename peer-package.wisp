@@ -8,7 +8,8 @@
 ;   arg remote <addr>      the remote node: host:port, or tls:<name>:<host>:<port>:<key> through a
 ;                          gate, <key> the key the gate challenges (the peer's own, single-purpose)
 ;   arg local <host:port>  the local node (loopback)
-;   arg dir <dir>          where its state is kept (under <dir>/peers), relative to the filesystem
+;   arg dir <dir>          where its state is kept (under <dir>/peers; its gate key's public half in
+;                          <dir>/peer.pub), relative to the filesystem
 ;                          root, as node.wisp's
 ; A missing arg stops the start file, so a peer never runs half-configured.
 ; its directory first, before a module names a path as it loads
@@ -22,6 +23,26 @@
 (define OUT (start-arg "out"))
 (define REMOTE (start-arg "remote"))
 (define LOCAL (start-arg "local"))
+; Through a gate (a tls: remote), its key: made here if it doesn't exist yet (the key handler never
+; replaces one), and its public half logged and kept in <dir>/peer.pub, so it can go onto the remote's
+; gate-keys through field-trust (colin approves) without anyone reading the key directory.
+(define after-colon (lambda (s i)
+  (if (< i 0) s (if (= (string-ref s i) 58) (substring s (+ i 1) (string-len s)) (after-colon s (- i 1))))))
+(define GATE-KEY
+  (if (and (< 4 (string-len REMOTE)) (string=? (substring REMOTE 0 4) "tls:"))
+    (after-colon REMOTE (- (string-len REMOTE) 1))
+    ""))
+(define PEER-PUB
+  (if (string=? GATE-KEY "") ""
+    (match (key-public GATE-KEY)
+      ((ok k) k)
+      ((err e) (match (key-new GATE-KEY)
+                 ((ok k) k)
+                 ((err x) (begin (log (string-append "field-peer: no key " GATE-KEY ": " x)) "")))))))
+(if (string=? PEER-PUB "") 0
+  (begin
+    (fs-write (fpath "peer.pub") (string-append GATE-KEY " " PEER-PUB "\n"))
+    (log (string-append "field-peer: key " GATE-KEY " public " PEER-PUB))))
 (define pending? (lambda (name) (peer-blobs-fast? name)))
 (define follow (lambda (name remote local timer)
   (let (r (peer-follow-tick name remote local (list)))
