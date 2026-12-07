@@ -155,9 +155,11 @@
   (define encode (lambda (author scope kind time parents links body)
     (event-encode author scope kind time parents links body)))
 
-  ; An event is (list id sig author scope kind time parents links body).
+  ; nth reads a list by index (the rules below).
   (define nth (lambda (xs n) (list-get xs n)))
-  ; e is what eventmodel's event-parse / event-read answer: (ok event) or (err why)
+  ; e is what eventmodel's event-parse / event-read answer: (ok event) or (err why). The
+  ; accessors read an event only: a caller tests (bad? e) first, as every one does today
+  ; (seen-line, field-admit, server.wisp's get and page-of); on an (err ...) they fail.
   (define the-event (lambda (e) (match e ((ok v) v))))
   (define event-id (lambda (e) (event.id (the-event e))))
   (define event-sig (lambda (e) (event.sig (the-event e))))
@@ -169,7 +171,7 @@
   (define event-links (lambda (e) (event.links (the-event e))))
   (define event-body (lambda (e) (event.body (the-event e))))
 
-  ; A failure is a one-element list holding the reason; an event has nine.
+  ; A failure is (err "error: why"); an event is (ok event), eventmodel's record.
   (define bad (lambda (why) (err (string-append "error: " why))))
   (define bad? (lambda (e) (match e ((ok v) false) ((err why) true))))
   (define bad-reason (lambda (e) (match e ((err why) why) ((ok v) ""))))
