@@ -472,7 +472,8 @@
   (define MAX-EVENT 20000)   ; the node's MAX-REQUEST: no admit can be longer
   ; name -> (vector conn buf skip local-conn state): state 0 waiting for "ok 0", 1 framing, 2 closed
   (define FOL (hash-map))
-  (define fol (lambda (name) (match (map-get FOL name) ((some v) v) ((none) (vector "" "" 0 "" 2)))))
+  ; name -> (vector conn buf pending-bytes local-conn state last-heard-s)
+  (define fol (lambda (name) (match (map-get FOL name) ((some v) v) ((none) (vector "" "" 0 "" 2 0)))))
   (define following? (lambda (name) (if (= (vector-ref (fol name) 4) 2) 0 1)))
   ; a remote that refused sub (a node without one: field-serve, or older): name -> when, in seconds.
   ; For SUB-RETRY-S after that, peer-follow pulls instead (peer-pull, as before 0275), then tries sub
@@ -547,6 +548,7 @@
     (let (v (fol name))
       (if (not (string=? (car e) (vector-ref v 0))) "other"
         (begin
+          (vector-set! v 5 (now-s))
           (vector-set! v 1 (string-append (vector-ref v 1) (bytes->string (car (cdr e)))))
           (let (r (fol-drain name v)) (if (string=? r "wait") "following" (fol-stop name r))))))))
   (define peer-follow-closed (lambda (name e)
@@ -556,7 +558,16 @@
     (match (map-get NOSUB name)
       ((some t) (if (< (- (now-s) t) SUB-RETRY-S) 1 (begin (map-delete! NOSUB name) 0)))
       ((none) 0))))
+  ; A stream that has delivered nothing for SILENT-S is dead, though no close came: a forwarder sends
+  ; "at" every 15 s even when idle (forwarder.wisp KEEP-MS). On 12-07 server3's node, door and gate
+  ; restarted, server2's subscription went with them, and its peer heard no close: it took the
+  ; stream for live and followed nothing for an hour. Closed here, the follow subscribes again.
+  (define SILENT-S 35)   ; two missed keepalives (15 s) and some margin (it was 90: a cut cost 2.5 min, 12-07)
+  (define silent? (lambda (name)
+    (let (v (fol name)) (if (and (= (following? name) 1) (< SILENT-S (- (now-s) (vector-ref v 5)))) 1 0))))
   (define peer-follow (lambda (name remote-addr local-addr wants)
+    (begin
+    (if (= (silent? name) 1) (fol-stop name "silent") 0)
     (if (= (following? name) 1) "following"
     (if (= (pulling? name) 1) (peer-pull name remote-addr local-addr wants)
       (match (peer-dial remote-addr)
@@ -567,11 +578,11 @@
             ((ok l)
               (let (after (peer-state name))
                 (begin
-                  (map-set! FOL name (vector c "" 0 l 0))
+                  (map-set! FOL name (vector c "" 0 l 0 (now-s)))
                   (tcp-set-active c "active")
                   (tcp-send c (string-append "sub " (if (string=? after "") "-" after) " "
                                              (if (null? wants) "-" (join-commas wants "")) "\n"))
-                  "subscribed"))))))))))
+                  "subscribed")))))))))))
   ; a slow tick: subscribe again if the stream closed, copy pending blobs, retry refusals. It dials
   ; when blobs are pending or a transient refusal is due: following never passes through pull-on,
   ; which retries them, so without this a refusal made transient by a missing rule or parent stayed

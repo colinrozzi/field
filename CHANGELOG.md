@@ -10,7 +10,7 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## v0.1.30 — unreleased
+## unreleased
 
 - **A seen event's scope names its store, not its directory** (ticket d4dd917a; ilse). store.wisp
   scopes seen events `field/seen/<store>` wherever the store keeps its files. Since 0268 the scope
@@ -21,7 +21,28 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
   cursors. tests/test-package checks the new scope, an old-form cursor accepted, and another store's
   seen event refused as a cursor.
 
-## v0.1.28 — unreleased
+## v0.1.30 — 2026-12-07
+
+- **A silent followed stream is dropped after 35 s, not 90** (ilse; tova). Forwarders send "at"
+  every 15 s, so 35 s is two missed keepalives and some margin. server2's in-stream is cut about
+  every 3 minutes and the cut reaches its peer as silence, so at 90 s each cut cost about 2.5
+  minutes; now about one. tests/test-peer-silent runs in about a minute.
+
+## v0.1.29 — 2026-12-07
+
+- **A followed stream that goes silent is dropped and subscribed again** (ilse). peer.wisp records
+  when each followed stream last delivered a frame, and the minute tick closes one silent for 90 s
+  (a forwarder sends "at" every 15 s even when idle), so the follow subscribes again. On 12-07
+  server3's node, door and gate restarted, server2's subscription went with them, no close reached
+  its peer, and it took the dead stream for live for an hour. tests/test-peer-silent: of two fake
+  remotes, the one that goes quiet without closing is subscribed to again within 100 s, and the
+  one sending keepalives keeps its one subscription.
+- **The peer package says what it's doing** (ilse). peer-package.wisp logs each direction's tick
+  result when it changes, and the reason its stream stops (data or close): labels and ids only,
+  never an event's text. A host with no REPL (server2 under root) then shows in its journal why a
+  follow stopped. On 12-07 server2's follow stopped after each catch-up, and nothing said why.
+
+## v0.1.28 — 2026-12-07
 
 - **The gate as a package** (0308; ilse). gate-package.wisp is the gate's start file (args me,
   store, listen, dir), and package/field-gate.toml its template, so `nix build .#packages` and
