@@ -10,16 +10,20 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## v0.1.18 — 2026-12-06
+## v0.1.19 — 2026-12-06
 
-From release-0.1: v0.1.17 plus package mode on the key handler, a peer as a package, and a follow fix
-(0307: server2's field node).
+v0.1.18 plus one fix: server3's node answers pulls again.
 - **Reading a stored event skips admit's header checks** (event-read). Since v0.1.15 every read went
   through event-parse, so each event a pull or follow walks paid for the header checks again, and a
   64-event pull page ran out of the node's step limit (1,000,000): from v0.1.15, every `pull` on
   server3's node failed, `pull -` included, and live and the peers stopped (12-06). Admit still
   checks every header. Measured on a fresh node with 300 small events: `pull -` gives a step-limit
   error at v0.1.15 (f5a20e7) and v0.1.17, and a full page at v0.1.14 and with this.
+
+## v0.1.18 — 2026-12-06
+
+From release-0.1: v0.1.17 plus package mode on the key handler, a peer as a package, and a follow fix
+(0307: server2's field node).
 - **Package mode needs the key handler** (theater:simple/keys, wisp #178, v0.1.65+). Its door and
   forwarder templates state `[[handler]] type = "keys"` with `keys = []` instead of wisp-crypto,
   which that runtime doesn't have (and plain theater never had); process stays `max_processes = 0`.
