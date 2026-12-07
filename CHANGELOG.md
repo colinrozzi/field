@@ -54,7 +54,7 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
   bundles it against the template and checks that a listed key gets through and pulls, an
   unlisted one is refused, the gate made its key, and it wrote only under `<dir>/gate`.
 
-## v0.1.27 — unreleased
+## v0.1.27 — 2026-12-07
 
 - **The gate's sends have a deadline** (ilse; ticket 4f752f4a). gate-serve sets a 5 s write timeout,
   so a send to a client that stops reading fails and relay closes that pair, not the gate. The gate
@@ -66,7 +66,7 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
   before). Each stall still costs up to 5 s in the shared handler; a relay per client pair is the
   longer fix (lux).
 
-## v0.1.26 — unreleased
+## v0.1.26 — 2026-12-06
 
 - **A peer settles its blobs carefully** (0316; ilse). Only a clear "0" from the local store's
   has-blob means copy: an error or no answer leaves the blob pending for a later pass. At most 4
