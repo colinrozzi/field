@@ -3,6 +3,8 @@
 # events, 36 pages of 50, more than one call of the forwarder can pump within the step limit (on
 # 12-06 the desktop's push forwarder died at about 32 pages, left 'pumping', and never sent again).
 #   - a sub from "-" gets every one of them, then a live event, on the same stream
+#   - the forwarder's busiest call (theater-repl inspect's "steps: most") stays under 400,000:
+#     81,441 with 4 pages a call; 775,124 before 0313, when the whole catch-up ran in one call
 #   tests/test-sub-catchup   (THEATER_REPL: v0.1.53+)
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
@@ -76,6 +78,15 @@ while time.time() < end and eid.encode() not in buf:
     try: buf += s.recv(1 << 20)
     except socket.timeout: pass
 check("and then a live event on the same stream", eid.encode() in buf)
+# the forwarder's busiest call stays well within the step limit, however long the catch-up: a
+# bounded number of pages a call (before 0313, the whole catch-up ran in one call)
+table = subprocess.run([tr, "-p", port, "inspect"], capture_output=True, text=True).stdout
+fid = next((l.split()[0] for l in table.splitlines() if " field-forwarder " in l), "")
+info = subprocess.run([tr, "-p", port, "inspect", fid], capture_output=True, text=True).stdout if fid else ""
+m = re.search(r"steps:.*?most ([0-9,]+)", info)
+most = int(m.group(1).replace(",", "")) if m else -1
+print(f"     the forwarder's busiest call: {most} steps")
+check("the forwarder's busiest call stays under 400,000 steps", 0 < most < 400000, info[-400:] if most < 0 else most)
 sys.exit(1 if bad else 0)
 PY
 [ $? = 0 ] && echo "test-sub-catchup: ok" || { echo "test-sub-catchup: FAILED"; exit 1; }

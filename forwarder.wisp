@@ -118,7 +118,7 @@
                                 (if (< (+ pages 1) PAGES) (pump-pages (+ pages 1)) (begin (set-interval "more" 20) "more"))
                                 "idle")))))))))))))))))
 (define not (lambda (b) (if b 0 1)))
-(define PAGES 4)   ; pages of up to 50 events a call: a few hundred thousand steps at most
+(define PAGES 4)   ; pages a call: about 20,000 steps a page (tests/test-sub-catchup: 81,441 at most)
 ; wakes that come while a pump runs are queued behind it; each then finds little or nothing
 (define pump (lambda ()
   (if (not (= (vector-ref S 6) 1)) "busy"
