@@ -471,8 +471,10 @@
                   (if (string=? line "ok 0") (begin (vector-set! v 1 rest) (vector-set! v 4 1) "more") "sub refused")
                   (let (w (split-from line b-space 0 (list)))
                     (if (and (= (length w) 2) (string=? (list-get w 0) "at"))
-                      (if (= (hex64? (list-get w 1)) 0) "bad frame"
-                        (begin (vector-set! v 1 rest) (fs-write-durable (cursor-path name) (list-get w 1)) "more"))
+                      ; "at -": nothing after the cursor yet (an empty remote store, 0307); the cursor stays
+                      (if (string=? (list-get w 1) "-") (begin (vector-set! v 1 rest) "more")
+                        (if (= (hex64? (list-get w 1)) 0) "bad frame"
+                          (begin (vector-set! v 1 rest) (fs-write-durable (cursor-path name) (list-get w 1)) "more")))
                       (if (and (= (length w) 5) (string=? (list-get w 0) "ev") (= (all-digits? (list-get w 4) 0) 1)
                                (<= (string-len (list-get w 4)) 9))   ; more digits could overflow s32 (lux)
                         (let (n (digits-from (list-get w 4) 0 0))

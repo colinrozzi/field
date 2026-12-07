@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# tests/has-key-handler THEATER_REPL — does this theater-repl have the key handler (theater:simple/keys,
+# wisp #178, v0.1.65+)? Package mode needs it. It bundles a one-line package against a manifest that
+# grants keys:
+#   exit 0  yes
+#   exit 2  no: this bundler doesn't know the keys handler (an older theater-repl); tests skip
+#   exit 1  the bundle failed for another reason (it says why): never read as "no key handler", so a
+#           broken build (e.g. no wasm-merge for granite-crypto, which v0.1.65+ needs: binaryen, or nix
+#           to fetch it) fails a test instead of skipping it
+set -u
+TR=${1:?has-key-handler THEATER_REPL}
+d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
+printf '(+ 1 1)\n' > "$d/x.wisp"
+printf 'name = "k"\nversion = "0.1.0"\npackage = "built-in"\n[[handler]]\ntype = "keys"\nkeys = []\n' > "$d/m.toml"
+"$TR" bundle --help 2>&1 | grep -q -- '--manifest' || exit 2
+out=$("$TR" bundle --manifest "$d/m.toml" "$d/out" "$d" x.wisp 2>&1) && exit 0
+case $out in
+  *'"keys" grants no interface'*|*"handler \"keys\""*) exit 2 ;;
+  *) echo "has-key-handler: the probe bundle failed: $out" >&2; exit 1 ;;
+esac

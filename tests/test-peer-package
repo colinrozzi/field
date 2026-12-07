@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# tests/test-peer-package — the peer as a package (peer-package.wisp, experiment 0307), as server2's
+# root runs it: built with `theater-repl bundle --manifest` against its own narrow manifest (its own
+# filesystem for its cursors, tcp connect to the two nodes only, a timer, message-server for its start
+# report to its spawner, keys = [] and no process),
+# started from that manifest with its args, between two nodes a (remote) and b (local):
+#   - an event admitted at a reaches b ("in", by subscription)
+#   - an event admitted at b reaches a ("out")
+#   - its cursors are in its own filesystem, not either node's store
+#   tests/test-peer-package   (THEATER_REPL: one with the key handler, wisp #178; skipped otherwise)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free); NA=$(free); NB=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+"$H/tests/has-key-handler" "$TR"
+case $? in 0) ;; 2) echo "test-peer-package: skipped (needs the key handler, wisp #178)"; exit 0 ;;
+  *) echo "test-peer-package: FAILED (can't tell whether this theater-repl has the key handler)"; exit 1 ;; esac
+mkdir -p "$T/root/vendor/field" "$T/root/peer" "$T/keys" "$T/pkg/field"; cp "$H"/*.wisp "$T/root/vendor/field/"
+for f in peer-package peer paths store idmodel eventmodel; do cp "$H/$f.wisp" "$T/pkg/field/"; done
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+node() { local s; s=$("$TR" -p "$P" new "node-$1")
+  FIELD_SERVE=door "$H/tests/node-start" "$1" "$2" "$T/root" "$1" | "$TR" -p "$P" eval "$s" - >/dev/null 2>&1
+  for i in $(seq 1 40); do ss -ltn | grep -q ":$2 " && break; sleep 0.25; done; }
+node a "$NA"; node b "$NB"
+B=$("$TR" -p "$P" new boot)
+"$TR" -p "$P" eval "$B" '(msg-register)' >/dev/null
+"$TR" -p "$P" eval "$B" '(define on-message (lambda (e) (bytes->string (car e))))' >/dev/null
+BA=$("$TR" -p "$P" eval "$B" '(self)' | tr -d '"')
+cat > "$T/peer.toml" <<M
+name = "field-peer"
+version = "0.1.0"
+package = "$T/field-peer.wasm"
+initial_state = "start field/peer-package.wisp\\nreport $BA\\narg in a-in\\narg out a-out\\narg remote 127.0.0.1:$NA\\narg local 127.0.0.1:$NB"
+[[handler]]
+type = "self"
+[[handler]]
+type = "timer"
+[[handler]]
+type = "filesystem"
+path = "$T/root/peer"
+[[handler]]
+type = "tcp"
+allowed_listen = []
+allowed_connect = ["127.0.0.1:$NA", "127.0.0.1:$NB"]
+[[handler]]
+type = "message-server"
+senders = []
+[[handler]]
+type = "keys"
+keys = []
+[[handler]]
+type = "process"
+allowed_programs = []
+max_processes = 0
+M
+"$TR" bundle --manifest "$T/peer.toml" "$T/field-peer" "$T/pkg" field/peer-package.wisp field/peer.wisp field/paths.wisp field/store.wisp field/idmodel.wisp field/eventmodel.wisp >/dev/null \
+  || { echo "test-peer-package: FAILED (bundle)"; exit 1; }
+"$TR" -p "$P" eval "$B" "(spawn-actor \"$T/peer.toml\")" > "$T/spawn"
+python3 -I - "$TR" "$P" "$B" "$NA" "$NB" "$T" <<'PY'
+import hashlib, os, socket, subprocess, sys, time
+tr, port, s, na, nb, T = sys.argv[1:]
+bad = []
+def check(name, cond, info=""):
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"  ({info})"))
+    if not cond: bad.append(name)
+def ev(f): return subprocess.run([tr, "-p", port, "eval", s, f], capture_output=True, text=True).stdout.strip().strip('"')
+def ask(node, data):
+    c = socket.create_connection(("127.0.0.1", int(node)), timeout=5); c.sendall(data); time.sleep(0.3); r = c.recv(200); c.close(); return r
+W = ev('(match (key-new "w") ((ok p) p) ((err e) e))')
+def post(node, scope):
+    text = f"field 1\nauthor {W}\nscope {scope}\nkind x.note\ntime {int(time.time() * 1000)}\nbody 2\nhi"
+    eid = hashlib.sha256(text.encode()).hexdigest(); sig = ev(f'(match (sign "w" "{eid}") ((ok v) v) ((err e) e))')
+    assert ask(node, f"admit {sig} {len(text)}\n".encode() + text.encode()).startswith(b"ok"), "admit"; return eid
+def has(node, eid): return ask(node, f"get {eid}\n".encode()).startswith(b"ok")
+def wait(cond, secs):
+    end = time.time() + secs
+    while time.time() < end:
+        if cond(): return True
+        time.sleep(0.5)
+    return cond()
+time.sleep(2)
+started = subprocess.run([tr, "-p", port, "read", s, "--after", "0"], capture_output=True, text=True).stdout
+check("the peer package starts (its start file reports ready)", "start ready" in started, started[-300:])
+x = post(na, "x/in")
+check("an event admitted at a reaches b (in)", wait(lambda: has(nb, x), 20))
+y = post(nb, "x/out")
+check("an event admitted at b reaches a (out)", wait(lambda: has(na, y), 20))
+check("its cursors are in its own filesystem", os.path.exists(f"{T}/root/peer/field/peers/a-in") and not os.path.exists(f"{T}/root/b/peers"),
+      sorted(os.listdir(f"{T}/root/peer/field/peers")) if os.path.isdir(f"{T}/root/peer/field/peers") else "no peers dir")
+sys.exit(1 if bad else 0)
+PY
+[ $? = 0 ] && echo "test-peer-package: ok" || { echo "test-peer-package: FAILED"; tail -3 "$T/daemon.log"; exit 1; }
