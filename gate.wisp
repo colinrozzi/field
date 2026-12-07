@@ -142,8 +142,15 @@
     (if (null? es) "cleared"
       (begin (match (car es) ((dir-entry name dir) (fs-delete (path name)))) (clear (cdr es))))))
 
+  ; Every send has a deadline: the gate is one actor, so a send to a client that stops reading
+  ; (its window full) held every connection through it, and the bytes it held for that client ran
+  ; it out of memory (server3, 12-06/07: a trap in tcp-send at 04:55, then a 3-minute stall). A send
+  ; that times out fails, and relay closes that pair, never the gate. (Each stall still costs up to
+  ; WRITE-MS in the shared handler; a relay per client pair is the longer fix, lux.)
+  (define WRITE-MS 5000)
   (define gate-serve (lambda (addr)
     (begin
+      (tcp-set-write-timeout WRITE-MS)
       (fs-mkdir (fpath "gate"))
       (match (fs-list (fpath "gate")) ((ok es) (clear es)) ((err e) "none"))
       (tcp-listen addr))))
