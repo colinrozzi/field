@@ -17,11 +17,10 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
   keeps the rest as they are for the next pass. The kept lines are joined halves at a time, not
   appended one by one. On 12-06 one pass asked all 603 of the desktop's push refusals and built
   the file by appending, and the node-peer trapped out of memory. tests/test-peer-retry-batch: 45
-  due refusals go 25, 5, 0 over three passes (all 45 in one pass on v0.1.25).
+  due refusals go 25, 5, 0 over three passes (all 45 in one pass on v0.1.24).
 - **Transport reasons are matched whole** (lux, on #99): "X" or "admit: X", and a recorded line by
   its reason field, never as a substring, so a refusal whose reason quotes the words can't pass
   for transport and be retried forever. tests/test-peer-transient checks one stays final.
-
 - **The way to the node failing is never a verdict on an event** (0314; ilse). peer.wisp treats a
   door's "the node is unreachable" and "the node gave no answer" as transport, like no reply or a
   short one: the pass stops where it is, nothing is recorded, and the next tick asks again. Only a
