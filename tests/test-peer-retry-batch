@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# tests/test-peer-retry-batch — a retry pass asks a bounded batch of refusals, in recorded order (0315;
+# 12-06: one pass asked all 603 of the desktop's push refusals and built the file by appending, and
+# the node-peer trapped out of memory). 45 refusals, all due, of events the remote holds and a fake
+# local node accepts:
+#   - each pass asks 20 and drops those admitted: 25 left, then 5, then none
+#   - the ones left are the later ones, in order (a parent comes back before its children)
+#   tests/test-peer-retry-batch   (THEATER_REPL: a theater-repl with relative requires)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free); NE=$(free); NF=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; kill $FAKE 2>/dev/null; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+s=$("$TR" -p "$P" new node-e)
+"$H/tests/node-start" e "$NE" "$T/root" e | "$TR" -p "$P" eval "$s" - >/dev/null 2>&1
+for i in $(seq 1 40); do ss -ltn | grep -q ":$NE " && break; sleep 0.25; done
+# the fake local node: an admit gets the door's "the node is unreachable" while $T/mode says down,
+# "ok" once it says up; it counts the admits it accepted
+echo up > "$T/mode"; : > "$T/accepted"
+python3 -I - "$NF" "$T" <<'PY' &
+import socket, sys, threading
+port, T = int(sys.argv[1]), sys.argv[2]
+def reply(c, head, body): c.sendall(f"{head} {len(body)}\n".encode() + body)
+def serve(c):
+    f = c.makefile("rb")
+    try:
+        while True:
+            line = f.readline()
+            if not line: return
+            w = line.split()
+            if w and w[0] == b"admit" and len(w) == 3:
+                text = f.read(int(w[2]))
+                if open(f"{T}/mode").read().strip() == "up":
+                    with open(f"{T}/accepted", "a") as a: a.write("1\n")
+                    reply(c, "ok", b"0" * 64)
+                else:
+                    reply(c, "err", b"the node is unreachable")
+            else:
+                reply(c, "err", b"not here")
+    except Exception: pass
+    finally: c.close()
+srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); srv.bind(("127.0.0.1", port)); srv.listen(8)
+while True:
+    c, _ = srv.accept(); threading.Thread(target=serve, args=(c,), daemon=True).start()
+PY
+FAKE=$!
+for i in $(seq 1 40); do ss -ltn | grep -q ":$NF " && break; sleep 0.25; done
+p=$("$TR" -p "$P" new peer)
+"$TR" -p "$P" eval "$p" - >/dev/null 2>&1 <<W
+(require paths "vendor/field/paths.wisp")
+(field-dir-set! "p")
+(require peer "vendor/field/peer.wisp")
+(fs-mkdir "p") (fs-mkdir "p/peers")
+W
+K=$("$TR" -p "$P" new keys)
+python3 -I - "$TR" "$P" "$K" "$p" "$NE" "$NF" "$T" <<'PY'
+import hashlib, os, socket, subprocess, sys, time
+tr, port, keys, peer, ne, nf, T = sys.argv[1:]
+bad = []
+def check(name, cond, info=""):
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"  ({info})"))
+    if not cond: bad.append(name)
+def ev(sess, f): return subprocess.run([tr, "-p", port, "eval", sess, f], capture_output=True, text=True).stdout.strip().strip('"')
+W = ev(keys, '(match (key-new "w") ((ok p) p) ((err e) e))')
+ids = []
+for i in range(45):
+    text = f"field 1\nauthor {W}\nscope x/t\nkind x.note\ntime {int(time.time() * 1000) + i}\nbody {len(str(i))}\n{i}"
+    eid = hashlib.sha256(text.encode()).hexdigest(); sig = ev(keys, f'(match (sign "w" "{eid}") ((ok v) v) ((err e) e))')
+    c = socket.create_connection(("127.0.0.1", int(ne)), timeout=5); c.sendall(f"admit {sig} {len(text)}\n".encode() + text.encode())
+    time.sleep(0.05); assert c.recv(100).startswith(b"ok"); c.close(); ids.append(eid)
+time.sleep(1.5)
+def read(p):
+    try: return open(p).read()
+    except OSError: return ""
+pull = lambda: ev(peer, f'(peer-pull "ef" "127.0.0.1:{ne}" "127.0.0.1:{nf}" (list))')
+r = pull()   # catches the cursor up, so later pulls only run the retry pass
+check("a first pull copies the 45 and catches up", len(read(f"{T}/accepted").splitlines()) == 45, r)
+open(f"{T}/accepted", "w").write("")
+now = int(time.time())
+open(f"{T}/root/p/peers/ef.refused", "w").write("".join(f"{i} transient 0 {now - 1} {now - 10} admit: missing parent\n" for i in ids))
+left = lambda: [l.split()[0] for l in read(f"{T}/root/p/peers/ef.refused").splitlines() if l.strip()]
+for n, want in ((1, 25), (2, 5), (3, 0)):
+    r = pull()
+    check(f"pass {n} asks at most 20: {want} left, the later ones in order", left() == ids[45 - want:] and len(read(f"{T}/accepted").splitlines()) == 45 - want,
+          f"{r}; left {len(left())}; accepted {len(read(f'{T}/accepted').splitlines())}")
+sys.exit(1 if bad else 0)
+PY
+[ $? = 0 ] && echo "test-peer-retry-batch: ok" || { echo "test-peer-retry-batch: FAILED"; exit 1; }
