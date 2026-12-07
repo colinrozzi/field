@@ -10,6 +10,18 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.27 — unreleased
+
+- **The gate's sends have a deadline** (ilse; ticket 4f752f4a). gate-serve sets a 5 s write timeout,
+  so a send to a client that stops reading fails and relay closes that pair, not the gate. The gate
+  is one actor: on 12-07 server3's gate stalled minutes in a send to one client, with every
+  connection through it (both directions of the desktop's sync, server2's catch-up), and at 04:55
+  it trapped out of memory in that send (wasm 1463/791/1356 = __alloc, apply-tcp-send,
+  apply-host-builtin, from v0.1.67's actor rebuilt with names). tests/test-gate: a client floods
+  pulls of a 15 KB event and never reads, and another's pull must finish within 20 s (none in 40 s
+  before). Each stall still costs up to 5 s in the shared handler; a relay per client pair is the
+  longer fix (lux).
+
 ## v0.1.26 — unreleased
 
 - **A peer settles its blobs carefully** (0316; ilse). Only a clear "0" from the local store's
