@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# tests/test-peer-transient — the way to the local node failing is never a verdict on an event (0314;
+# 12-05: server3's node was down behind its door, the desktop's push recorded 53 "the node is
+# unreachable" as final, and ~550 children then refused "missing parent"). A fake local node
+# answers each admit as a door does when its node is down, then comes up:
+#   - while it's down, a pull records no refusal and its cursor doesn't move
+#   - once it's up, the next pull copies everything
+#   - a refusal recorded final for that reason (before 0314) is asked again, and goes; one whose
+#     reason only contains the words stays final (matched whole, lux)
+#   tests/test-peer-transient   (THEATER_REPL: a theater-repl with relative requires)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free); NE=$(free); NF=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; kill $FAKE 2>/dev/null; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+s=$("$TR" -p "$P" new node-e)
+"$H/tests/node-start" e "$NE" "$T/root" e | "$TR" -p "$P" eval "$s" - >/dev/null 2>&1
+for i in $(seq 1 40); do ss -ltn | grep -q ":$NE " && break; sleep 0.25; done
+# the fake local node: an admit gets the door's "the node is unreachable" while $T/mode says down,
+# "ok" once it says up; it counts the admits it accepted
+echo down > "$T/mode"; : > "$T/accepted"
+python3 -I - "$NF" "$T" <<'PY' &
+import socket, sys, threading
+port, T = int(sys.argv[1]), sys.argv[2]
+def reply(c, head, body): c.sendall(f"{head} {len(body)}\n".encode() + body)
+def serve(c):
+    f = c.makefile("rb")
+    try:
+        while True:
+            line = f.readline()
+            if not line: return
+            w = line.split()
+            if w and w[0] == b"admit" and len(w) == 3:
+                text = f.read(int(w[2]))
+                if open(f"{T}/mode").read().strip() == "up":
+                    with open(f"{T}/accepted", "a") as a: a.write("1\n")
+                    reply(c, "ok", b"0" * 64)
+                else:
+                    reply(c, "err", b"the node is unreachable")
+            else:
+                reply(c, "err", b"not here")
+    except Exception: pass
+    finally: c.close()
+srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); srv.bind(("127.0.0.1", port)); srv.listen(8)
+while True:
+    c, _ = srv.accept(); threading.Thread(target=serve, args=(c,), daemon=True).start()
+PY
+FAKE=$!
+for i in $(seq 1 40); do ss -ltn | grep -q ":$NF " && break; sleep 0.25; done
+p=$("$TR" -p "$P" new peer)
+"$TR" -p "$P" eval "$p" - >/dev/null 2>&1 <<W
+(require paths "vendor/field/paths.wisp")
+(field-dir-set! "p")
+(require peer "vendor/field/peer.wisp")
+(fs-mkdir "p") (fs-mkdir "p/peers")
+W
+K=$("$TR" -p "$P" new keys)
+python3 -I - "$TR" "$P" "$K" "$p" "$NE" "$NF" "$T" <<'PY'
+import hashlib, os, socket, subprocess, sys, time
+tr, port, keys, peer, ne, nf, T = sys.argv[1:]
+bad = []
+def check(name, cond, info=""):
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"  ({info})"))
+    if not cond: bad.append(name)
+def ev(sess, f): return subprocess.run([tr, "-p", port, "eval", sess, f], capture_output=True, text=True).stdout.strip().strip('"')
+W = ev(keys, '(match (key-new "w") ((ok p) p) ((err e) e))')
+ids = []
+for i in range(3):
+    text = f"field 1\nauthor {W}\nscope x/t\nkind x.note\ntime {int(time.time() * 1000) + i}\nbody 1\n{i}"
+    eid = hashlib.sha256(text.encode()).hexdigest(); sig = ev(keys, f'(match (sign "w" "{eid}") ((ok v) v) ((err e) e))')
+    c = socket.create_connection(("127.0.0.1", int(ne)), timeout=5); c.sendall(f"admit {sig} {len(text)}\n".encode() + text.encode())
+    time.sleep(0.2); assert c.recv(100).startswith(b"ok"); c.close(); ids.append(eid)
+time.sleep(1.5)   # e's seen chain takes them in on its tick
+def read(p):
+    try: return open(p).read()
+    except OSError: return ""
+pull = lambda: ev(peer, f'(peer-pull "ef" "127.0.0.1:{ne}" "127.0.0.1:{nf}" (list))')
+accepted = lambda: len(read(f"{T}/accepted").splitlines())
+r = pull()
+check("while the node is unreachable, a pull records no refusal", read(f"{T}/root/p/peers/ef.refused").strip() == "", read(f"{T}/root/p/peers/ef.refused"))
+check("and its cursor doesn't move", read(f"{T}/root/p/peers/ef").strip() == "", f"{r}; cursor {read(f'{T}/root/p/peers/ef')!r}")
+open(f"{T}/mode", "w").write("up\n")
+r = pull()
+check("once it's up, the next pull copies all 3", accepted() == 3 and read(f"{T}/root/p/peers/ef").strip() != "", f"{r}; accepted {accepted()}")
+# a line recorded final for a transport reason before 0314: the next retry pass asks again
+now = int(time.time())
+open(f"{T}/root/p/peers/ef.refused", "w").write(f"{ids[0]} final 0 0 {now - 100} admit: the node is unreachable\n")
+r = pull()
+check("a refusal recorded final for 'the node is unreachable' is asked again, and goes",
+      read(f"{T}/root/p/peers/ef.refused").strip() == "" and accepted() == 4, f"{r}; refused {read(f'{T}/root/p/peers/ef.refused')!r}; accepted {accepted()}")
+# matched whole, not as a substring: a final refusal whose reason only contains the words stays
+quoted = f"{ids[1]} final 0 0 {now - 100} admit: rules refuse x/the node is unreachable"
+open(f"{T}/root/p/peers/ef.refused", "w").write(quoted + "\n")
+r = pull()
+check("a final refusal whose reason only quotes 'the node is unreachable' stays final",
+      read(f"{T}/root/p/peers/ef.refused").strip() == quoted and accepted() == 4, f"{r}; refused {read(f'{T}/root/p/peers/ef.refused')!r}")
+sys.exit(1 if bad else 0)
+PY
+[ $? = 0 ] && echo "test-peer-transient: ok" || { echo "test-peer-transient: FAILED"; exit 1; }

@@ -266,7 +266,23 @@
   ; a reason another event or key arriving can cure
   (define transient? (lambda (why) (if (= (has-sub why "missing parent" 0) 1) 1 (has-sub why "may not write" 0))))
   ; the node didn't answer at all: not a refusal, so the page is tried again
-  (define transport? (lambda (why) (if (string=? why "admit: no reply") 1 (if (string=? why "admit: short reply") 1 0))))
+  ; the way to the node failed, not the node's verdict on the event (0314): no reply, a short one, or
+  ; its door saying it can't reach the node. Never recorded: the pass stops where it is and the next
+  ; tick asks again, so only a node's own refusal can ever turn final (12-05: 53 'unreachable' were
+  ; recorded final, and ~550 children then refused 'missing parent')
+  (define TRANSPORT (list "no reply" "short reply" "the node is unreachable" "the node gave no answer"))
+  ; matched whole ("X" or "admit: X"), never as a substring, so a refusal whose reason quotes
+  ; something can't pass for transport and be retried forever (lux)
+  (define transport-why? (lambda (why ts)
+    (if (null? ts) 0
+      (if (or (string=? why (car ts)) (string=? why (string-append "admit: " (car ts)))) 1
+        (transport-why? why (cdr ts))))))
+  (define transport? (lambda (why) (transport-why? why TRANSPORT)))
+  ; a refused line's reason: what follows "<id> <class> <tries> <next> <first> "
+  (define line-why (lambda (l) (after-spaces l 0 5)))
+  (define after-spaces (lambda (l i n)
+    (if (= n 0) (substring l i (string-len l))
+      (let (j (find-byte l b-space i)) (if (< j 0) "" (after-spaces l (+ j 1) (- n 1)))))))
   ; why without line breaks, for a one-line record
   (define one-line (lambda (s i acc)
     (if (>= i (string-len s)) acc
@@ -303,29 +319,53 @@
   ; -> "" (dropped); refused again -> its next try later, final a day after
   ; the first refusal. In recorded order, so a parent comes back before the
   ; children that wait on it.
+  ; A line recorded final for a transport reason (before 0314) is asked again as if transient; and
+  ; a retry the transport cuts short (the remote or the node not answering) leaves the line as it
+  ; was, its tries and its first refusal unchanged, so an outage never turns a refusal final.
+  ; is line l to be asked now: transient and due, or final for a transport reason?
+  (define line-due? (lambda (l now)
+    (let (w (split-from l b-space 0 (list)))
+      (if (< (length w) 6) 0
+        (if (string=? (list-get w 1) "transient") (if (<= (digits-from (list-get w 3) 0 0) now) 1 0)
+          (transport? (line-why l)))))))
   (define retry-one (lambda (remote local now l)
     (let (w (split-from l b-space 0 (list)))
-      (if (or (< (length w) 6) (not (string=? (list-get w 1) "transient")) (< now (digits-from (list-get w 3) 0 0))) l
+      (if (= (line-due? l now) 0) l
         (let (f (peer-request remote (string-append "get " (list-get w 0) "\n")))
-          (let (r (if (= (list-get f 0) 1) (admit-file local (list-get f 1)) "admit: the remote no longer serves it"))
+          (let (r (if (= (list-get f 0) 1) (admit-file local (list-get f 1))
+                    (if (= (transport? (list-get f 1)) 1) "admit: no reply" "admit: the remote no longer serves it")))
             (if (string=? r "") ""
+              (if (= (transport? r) 1) l
               (let (tries (+ (digits-from (list-get w 2) 0 0) 1))
                 (let (first (digits-from (list-get w 4) 0 0))
                   (if (<= REFUSED-FINAL (- now first)) (refused-line (list-get w 0) "final" tries 0 first r)
-                    (refused-line (list-get w 0) "transient" tries (+ now (backoff tries)) first r)))))))))))
-  (define retry-lines (lambda (remote local now ls acc)
+                    (refused-line (list-get w 0) "transient" tries (+ now (backoff tries)) first r))))))))))))
+  ; At most RETRY-BATCH due lines are asked a pass, in recorded order (a parent before the children
+  ; waiting on it); the rest stay as they are for the next pass (0315: on 12-06 one pass asked all
+  ; 603 and built the file by appending, and the desktop's peer trapped out of memory). The kept
+  ; lines are joined once, halves at a time, not appended one by one.
+  (define RETRY-BATCH 20)
+  (define retry-lines (lambda (remote local now ls n acc)
     (if (null? ls) acc
-      (let (l (retry-one remote local now (car ls)))
-        (retry-lines remote local now (cdr ls) (if (string=? l "") acc (string-append acc l "\n")))))))
-  ; is any refusal transient and due ("<id> transient <tries> <next> ...", next <= now)?
+      (let (l (car ls))
+        (if (and (< 0 n) (= (line-due? l now) 1))
+          (let (r (retry-one remote local now l))
+            (retry-lines remote local now (cdr ls) (- n 1) (if (string=? r "") acc (list-push acc (string-append r "\n")))))
+          (retry-lines remote local now (cdr ls) n (list-push acc (string-append l "\n"))))))))
+  ; the strings of xs from lo to hi joined, halves at a time: n log n, where appending one by one is n squared
+  (define join-range (lambda (xs lo hi)
+    (if (<= hi lo) ""
+      (if (= hi (+ lo 1)) (list-get xs lo)
+        (let (mid (+ lo (/ (- hi lo) 2)))
+          (string-append (join-range xs lo mid) (join-range xs mid hi)))))))
+  (define join-all (lambda (xs) (join-range xs 0 (length xs))))
+  ; is any refusal transient and due ("<id> transient <tries> <next> ...", next <= now), or final
+  ; for a transport reason (recorded before 0314)?
   (define transient-due? (lambda (ls now)
-    (if (null? ls) 0
-      (let (w (split-from (car ls) b-space 0 (list)))
-        (if (and (< 3 (length w)) (string=? (list-get w 1) "transient") (<= (digits-from (list-get w 3) 0 0) now)) 1
-          (transient-due? (cdr ls) now))))))
+    (if (null? ls) 0 (if (= (line-due? (car ls) now) 1) 1 (transient-due? (cdr ls) now)))))
   (define retry-refused (lambda (name remote local)
     (let (ls (refused-lines name))
-      (if (null? ls) "none" (fs-write (refused-path name) (retry-lines remote local (now-s) ls ""))))))
+      (if (null? ls) "none" (fs-write (refused-path name) (join-all (retry-lines remote local (now-s) ls RETRY-BATCH (list))))))))
   ; by hand: every final refusal of name becomes transient, asked again on the
   ; next pull -> how many
   (define unfinal (lambda (ls now acc n)

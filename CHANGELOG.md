@@ -10,7 +10,28 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## v0.1.24 — unreleased
+## v0.1.25 — unreleased
+
+- **A retry pass asks a bounded batch** (0315; ilse). peer.wisp's retry-refused asks at most 20 due
+  refusals a pass, in recorded order (a parent comes back before the children waiting on it), and
+  keeps the rest as they are for the next pass. The kept lines are joined halves at a time, not
+  appended one by one. On 12-06 one pass asked all 603 of the desktop's push refusals and built
+  the file by appending, and the node-peer trapped out of memory. tests/test-peer-retry-batch: 45
+  due refusals go 25, 5, 0 over three passes (all 45 in one pass on v0.1.24).
+- **Transport reasons are matched whole** (lux, on #99): "X" or "admit: X", and a recorded line by
+  its reason field, never as a substring, so a refusal whose reason quotes the words can't pass
+  for transport and be retried forever. tests/test-peer-transient checks one stays final.
+- **The way to the node failing is never a verdict on an event** (0314; ilse). peer.wisp treats a
+  door's "the node is unreachable" and "the node gave no answer" as transport, like no reply or a
+  short one: the pass stops where it is, nothing is recorded, and the next tick asks again. Only a
+  node's own refusal can turn final. A retry the transport cuts short leaves its line unchanged
+  (no try counted, never final), and a line recorded final for one of these reasons before this is
+  asked again. On 12-05 server3's node was down behind its door, so the desktop's push recorded 53
+  "unreachable" refusals as final, and about 550 children then refused "missing parent".
+  tests/test-peer-transient (a fake node that answers as a door with its node down, then comes up)
+  fails four ways on v0.1.24.
+
+## v0.1.24 — 2026-12-06
 
 - **A forwarder pumps a bounded number of pages a call** (0313; ilse). forwarder.wisp's pump sends
   at most 4 pages, then continues on a 20 ms timer, rather than the whole catch-up in one call: on
@@ -21,7 +42,7 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
   up 1,800 events (36 pages) and checks the forwarder's busiest call: 81,441 steps now, 775,124
   before.
 
-## v0.1.23 — unreleased
+## v0.1.23 — 2026-12-06
 
 - **A peer through a gate makes its own key** (0307; ilse). peer-package.wisp, given a `tls:` remote,
   creates the key the gate challenges if it doesn't exist yet (the key handler never replaces one),
