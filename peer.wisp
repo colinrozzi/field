@@ -266,7 +266,14 @@
   ; a reason another event or key arriving can cure
   (define transient? (lambda (why) (if (= (has-sub why "missing parent" 0) 1) 1 (has-sub why "may not write" 0))))
   ; the node didn't answer at all: not a refusal, so the page is tried again
-  (define transport? (lambda (why) (if (string=? why "admit: no reply") 1 (if (string=? why "admit: short reply") 1 0))))
+  ; the way to the node failed, not the node's verdict on the event (0314): no reply, a short one, or
+  ; its door saying it can't reach the node. Never recorded: the pass stops where it is and the next
+  ; tick asks again, so only a node's own refusal can ever turn final (12-05: 53 'unreachable' were
+  ; recorded final, and ~550 children then refused 'missing parent')
+  (define TRANSPORT (list "no reply" "short reply" "the node is unreachable" "the node gave no answer"))
+  (define transport-why? (lambda (why ts)
+    (if (null? ts) 0 (if (= (has-sub why (car ts) 0) 1) 1 (transport-why? why (cdr ts))))))
+  (define transport? (lambda (why) (transport-why? why TRANSPORT)))
   ; why without line breaks, for a one-line record
   (define one-line (lambda (s i acc)
     (if (>= i (string-len s)) acc
@@ -303,25 +310,34 @@
   ; -> "" (dropped); refused again -> its next try later, final a day after
   ; the first refusal. In recorded order, so a parent comes back before the
   ; children that wait on it.
+  ; A line recorded final for a transport reason (before 0314) is asked again as if transient; and
+  ; a retry the transport cuts short (the remote or the node not answering) leaves the line as it
+  ; was, its tries and its first refusal unchanged, so an outage never turns a refusal final.
   (define retry-one (lambda (remote local now l)
     (let (w (split-from l b-space 0 (list)))
-      (if (or (< (length w) 6) (not (string=? (list-get w 1) "transient")) (< now (digits-from (list-get w 3) 0 0))) l
+      (if (or (< (length w) 6)
+              (and (not (string=? (list-get w 1) "transient")) (= (transport? l) 0))
+              (and (string=? (list-get w 1) "transient") (< now (digits-from (list-get w 3) 0 0)))) l
         (let (f (peer-request remote (string-append "get " (list-get w 0) "\n")))
-          (let (r (if (= (list-get f 0) 1) (admit-file local (list-get f 1)) "admit: the remote no longer serves it"))
+          (let (r (if (= (list-get f 0) 1) (admit-file local (list-get f 1))
+                    (if (= (transport? (list-get f 1)) 1) "admit: no reply" "admit: the remote no longer serves it")))
             (if (string=? r "") ""
+              (if (= (transport? r) 1) l
               (let (tries (+ (digits-from (list-get w 2) 0 0) 1))
                 (let (first (digits-from (list-get w 4) 0 0))
                   (if (<= REFUSED-FINAL (- now first)) (refused-line (list-get w 0) "final" tries 0 first r)
-                    (refused-line (list-get w 0) "transient" tries (+ now (backoff tries)) first r)))))))))))
+                    (refused-line (list-get w 0) "transient" tries (+ now (backoff tries)) first r))))))))))))
   (define retry-lines (lambda (remote local now ls acc)
     (if (null? ls) acc
       (let (l (retry-one remote local now (car ls)))
         (retry-lines remote local now (cdr ls) (if (string=? l "") acc (string-append acc l "\n")))))))
-  ; is any refusal transient and due ("<id> transient <tries> <next> ...", next <= now)?
+  ; is any refusal transient and due ("<id> transient <tries> <next> ...", next <= now), or final
+  ; for a transport reason (recorded before 0314)?
   (define transient-due? (lambda (ls now)
     (if (null? ls) 0
       (let (w (split-from (car ls) b-space 0 (list)))
-        (if (and (< 3 (length w)) (string=? (list-get w 1) "transient") (<= (digits-from (list-get w 3) 0 0) now)) 1
+        (if (or (and (< 3 (length w)) (string=? (list-get w 1) "transient") (<= (digits-from (list-get w 3) 0 0) now))
+                (and (< 3 (length w)) (string=? (list-get w 1) "final") (= (transport? (car ls)) 1))) 1
           (transient-due? (cdr ls) now))))))
   (define retry-refused (lambda (name remote local)
     (let (ls (refused-lines name))
