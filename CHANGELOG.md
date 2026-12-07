@@ -10,6 +10,17 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.30 — unreleased
+
+- **A seen event's scope names its store, not its directory** (ticket d4dd917a; ilse). store.wisp
+  scopes seen events `field/seen/<store>` wherever the store keeps its files. Since 0268 the scope
+  was `(fpath "seen/")` + store: `field/seen/<store>` with the default directory, but a filesystem
+  path under arg dir (server2, 12-07: `var/lib/host/field-node/seen/server2-node` on 12,160 events).
+  subscribe.wisp's cursor check takes this store's own seen events in either form (a whole scope
+  line, `field/seen/<this store>` or `<dir>/seen/<this store>`), since the old ones stay valid
+  cursors. tests/test-package checks the new scope, an old-form cursor accepted, and another store's
+  seen event refused as a cursor.
+
 ## v0.1.28 — unreleased
 
 - **The gate as a package** (0308; ilse). gate-package.wisp is the gate's start file (args me,
