@@ -10,6 +10,18 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.22 — unreleased
+
+- **The node and the peer keep their files in a directory their host names** (0307; ilse). node.wisp
+  and peer-package.wisp take a required `arg dir <dir>` (paths.wisp's field-dir-set!, set before any
+  module names a path), and the templates root the filesystem handler at the host root actor's own
+  root (`@STATE@`, "/" under colinrozzi/root) with a stated restrict to `/@DIR@`, read and write.
+  The reason: theater matches a policy's paths against the actor's own root but narrows a child's
+  by path text against its spawner's (ticket 0287), so a child rooted at its directory inherited
+  paths that pointed nowhere, and every store write failed (server2's VM test, 12-06). A host
+  passes `@DIR@` = var/lib/host/field-node (the peer: field-peer). tests/test-package checks the
+  store lands in its dir and nowhere else; tests/test-peer-package passes `arg dir field`.
+
 ## v0.1.21 — unreleased
 
 - **The node and its peer are released as packages** (0307; ilse). `nix build .#packages` bundles

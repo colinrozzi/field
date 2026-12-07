@@ -8,13 +8,14 @@
 #   @KEY@      the peer's key: it signs only the gate's challenge
 #   @LOCAL@    the local node's door
 #   @GATE@     the gate's host:port, as in @REMOTE@
-#   @STATE@    the cursors' directory
+#   @STATE@    the filesystem handler's root: the host's root actor's own ("/" under colinrozzi/root)
+#   @DIR@      its state's directory under it, no leading / ("var/lib/host/field-peer")
 # tcp to the node and the gate only, never a listen; the gate's certificate verified, never
 # skip_verify; no process, no runtime.
 name = "field-peer"
 version = "0.1.0"
 package = "@PACKAGE@"
-initial_state = "start field/peer-package.wisp\narg in @IN@\narg out @OUT@\narg remote @REMOTE@\narg local @LOCAL@"
+initial_state = "start field/peer-package.wisp\narg in @IN@\narg out @OUT@\narg remote @REMOTE@\narg local @LOCAL@\narg dir @DIR@"
 
 [[handler]]
 type = "self"
@@ -44,6 +45,18 @@ keys = ["@KEY@"]
 type = "process"
 allowed_programs = []
 max_processes = 0
+
+# theater matches a policy's paths against the actor's own root (and narrows a child's by path text
+# against its spawner's), so a host roots the actor at @STATE@ = its own root, "/" for root, and
+# limits it to the one directory here; the start file keeps its files there (arg dir)
+[permission_policy.file_system]
+type = "restrict"
+[permission_policy.file_system.config]
+read = true
+write = true
+execute = false
+allowed_paths = ["/@DIR@"]
+write_paths = ["/@DIR@"]
 
 [permission_policy.runtime]
 type = "disallow"

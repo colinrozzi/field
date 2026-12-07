@@ -5,14 +5,15 @@
 #   @PACKAGE@  where the host put field-node.wasm
 #   @KEY@      the store's name, and the key its field.seen events are signed with (only those)
 #   @LISTEN@   the door's address, loopback (a gate relays to it)
-#   @STATE@    the store's directory
+#   @STATE@    the filesystem handler's root: the host's root actor's own ("/" under colinrozzi/root)
+#   @DIR@      the store's directory under it, no leading / ("var/lib/host/field-node")
 # Its door and forwarders are its children (message-server senders children, the runtime for
 # children only), spawned from this package with no filesystem and no key. df is what its store
 # runs before keeping a blob; random makes its door's token.
 name = "field-node"
 version = "0.1.0"
 package = "@PACKAGE@"
-initial_state = "start field/node.wisp\narg store @KEY@\narg listen @LISTEN@\narg package @PACKAGE@\narg src field"
+initial_state = "start field/node.wisp\narg store @KEY@\narg listen @LISTEN@\narg package @PACKAGE@\narg src field\narg dir @DIR@"
 
 [[handler]]
 type = "self"
@@ -52,6 +53,18 @@ keys = ["@KEY@"]
 
 [[handler]]
 type = "random"
+
+# theater matches a policy's paths against the actor's own root (and narrows a child's by path text
+# against its spawner's), so a host roots the actor at @STATE@ = its own root, "/" for root, and
+# limits it to the one directory here; the start file keeps its files there (arg dir)
+[permission_policy.file_system]
+type = "restrict"
+[permission_policy.file_system.config]
+read = true
+write = true
+execute = false
+allowed_paths = ["/@DIR@"]
+write_paths = ["/@DIR@"]
 
 [permission_policy.runtime]
 type = "restrict"
