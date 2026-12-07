@@ -34,7 +34,18 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
   tests/test-peer-transient (a fake node that answers as a door with its node down, then comes up)
   fails four ways on v0.1.24.
 
-## v0.1.23 — unreleased
+## v0.1.24 — 2026-12-06
+
+- **A forwarder pumps a bounded number of pages a call** (0313; ilse). forwarder.wisp's pump sends
+  at most 4 pages, then continues on a 20 ms timer, rather than the whole catch-up in one call: on
+  12-06 the desktop's push forwarder ran past the step limit about 32 pages in, the call aborted
+  with its state left at "pumping", and it answered "busy" forever (no frames, no keepalive, the
+  stream held open). Its keepalive also recovers a pump cut short: finding the state at "pumping"
+  between calls, it resets it and pumps on from the cursor reached. tests/test-sub-catchup catches
+  up 1,800 events (36 pages) and checks the forwarder's busiest call: 81,441 steps now, 775,124
+  before.
+
+## v0.1.23 — 2026-12-06
 
 - **A peer through a gate makes its own key** (0307; ilse). peer-package.wisp, given a `tls:` remote,
   creates the key the gate challenges if it doesn't exist yet (the key handler never replaces one),
