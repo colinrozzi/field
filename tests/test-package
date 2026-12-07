@@ -14,6 +14,11 @@ H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
 PKG=${FIELD_PACKAGE:-}
 if [ -z "$PKG" ]; then
   "$TR" bundle --help >/dev/null 2>&1 || { echo "test-package: skipped (this theater-repl has no bundle; v0.1.58+)"; exit 0; }
+  # a package runs on the key handler (wisp #178): its bundler must know the keys handler
+  kp=$(mktemp -d); printf '(+ 1 1)\n' > "$kp/x.wisp"
+  printf 'name = "k"\nversion = "0.1.0"\npackage = "built-in"\n[[handler]]\ntype = "keys"\nkeys = []\n' > "$kp/m.toml"
+  "$TR" bundle --manifest "$kp/m.toml" "$kp/out" "$kp" x.wisp >/dev/null 2>&1 || { rm -rf "$kp"; echo "test-package: skipped (needs the key handler, wisp #178)"; exit 0; }
+  rm -rf "$kp"
 fi
 free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 T=$(mktemp -d); P=$(free); N=$(free)
@@ -63,8 +68,10 @@ type = "process"
 allowed_programs = ["df"]
 max_processes = 2
 [[handler]]
-type = "wisp-crypto"
+type = "keys"
 keys = ["t"]
+[[handler]]
+type = "random"
 M
 "$TR" -p "$P" eval "$B" "(spawn-actor \"$T/node.toml\")" >/dev/null
 for i in $(seq 1 40); do ss -ltn | grep -q ":$N " && break; sleep 0.25; done

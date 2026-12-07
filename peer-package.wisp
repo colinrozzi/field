@@ -1,0 +1,38 @@
+; peer-package.wisp — a peer as a package's start file (experiment 0307): follows a remote store into
+; the local one and the local one into the remote, both by subscription, as field/desktop/serve-peer.wisp
+; does for the desktop, with everything it needs as start args instead of a file. Its state (cursors,
+; refusals, pending blobs) is under field/peers/ in its own filesystem, never the node's store.
+;   start peer-package.wisp
+;   arg in <name>          the direction remote -> local (its cursor and refusals are named so)
+;   arg out <name>         the direction local -> remote
+;   arg remote <addr>      the remote node: host:port, or tls:<name>:<host>:<port>:<key> through a
+;                          gate, <key> the key the gate challenges (the peer's own, single-purpose)
+;   arg local <host:port>  the local node (loopback)
+; A missing arg stops the start file, so a peer never runs half-configured.
+(require peer "./peer.wisp")
+(event-buffer 64)
+(fs-mkdir "field")
+(fs-mkdir "field/peers")
+(define IN (start-arg "in"))
+(define OUT (start-arg "out"))
+(define REMOTE (start-arg "remote"))
+(define LOCAL (start-arg "local"))
+(define pending? (lambda (name) (peer-blobs-fast? name)))
+(define follow (lambda (name remote local timer)
+  (let (r (peer-follow-tick name remote local (list)))
+    (begin (if (= (pending? name) 1) (set-interval timer 3000) (clear-interval timer)) r))))
+(define follow-in (lambda () (follow IN REMOTE LOCAL "blobs-in")))
+(define follow-out (lambda () (follow OUT LOCAL REMOTE "blobs-out")))
+(define on-data (lambda (e)
+  (let (r (peer-follow-data IN e)) (if (string=? r "other") (peer-follow-data OUT e) r))))
+(define on-close (lambda (e)
+  (let (r (peer-follow-closed IN e)) (if (string=? r "other") (peer-follow-closed OUT e) r))))
+(define on-tick (lambda (name)
+  (if (string=? name "blobs-in") (follow-in)
+    (if (string=? name "blobs-out") (follow-out)
+      (begin (follow-in) (follow-out))))))
+; a receive that hears nothing for 20 s gives up, so a half-open connection can't hold the peer
+(tcp-set-read-timeout 20000)
+(peer-follow IN REMOTE LOCAL (list))
+(peer-follow OUT LOCAL REMOTE (list))
+(set-interval "follow" 60000)

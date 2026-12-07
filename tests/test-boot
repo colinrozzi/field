@@ -23,6 +23,12 @@ for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25
 B=$("$TR" -p "$P" new boot)
 "$TR" -p "$P" eval "$B" '(msg-register)' >/dev/null; "$TR" -p "$P" eval "$B" '(define on-message (lambda (e) (bytes->string (car e))))' >/dev/null
 BA=$("$TR" -p "$P" eval "$B" '(self)' | tr -d '"')
+# a runtime with the key handler (theater:simple/keys, wisp #178) inherits no keys: the node's own
+# key must be granted by name, as server3's node.toml will when its runtime moves (0305); before it,
+# a left-out wisp-crypto block kept the boot session's keys
+mkdir -p "$T/kp"; printf '(+ 1 1)\n' > "$T/kp/x.wisp"
+printf 'name = "k"\nversion = "0.1.0"\npackage = "built-in"\n[[handler]]\ntype = "keys"\nkeys = []\n' > "$T/kp/m.toml"
+KEYS=0; "$TR" bundle --manifest "$T/kp/m.toml" "$T/kp/out" "$T/kp" x.wisp >/dev/null 2>&1 && KEYS=1
 node() {   # node NAME PORT SENDERS [MONITOR]: a node actor under node.toml's grants -> its start report
   FIELD_SERVE=door "$H/tests/node-start" "$1" "$2" "$T/root" "$1" \
     | sed 's|^(field-node-serve \(.*\))$|(define R (field-node-serve \1))\n(fs-write "out-'"$1"'" (match R ((ok a) (string-append "ok " a)) ((err e) (string-append "err " e))))|' > "$T/root/serve-$1.wisp"
@@ -86,6 +92,7 @@ client_tls = { enabled = true, skip_verify = false, auto_handshake = false }
 type = "terminal"
 [[handler]]
 type = "timer"
+$([ $KEYS = 1 ] && printf '[[handler]]\ntype = "keys"\nkeys = ["%s"]' "$1")
 M
   "$TR" -p "$P" eval "$B" "(spawn-actor \"$T/$1.toml\")" > "$T/spawn-$1"
   echo "spawn $1: $(cut -c1-300 "$T/spawn-$1")" >&2

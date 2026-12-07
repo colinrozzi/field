@@ -147,7 +147,10 @@
       "[[handler]]\ntype = \"wisp-crypto\"\nkeys = []\n"
       "[[handler]]\ntype = \"process\"\nallowed_programs = []\nmax_processes = 0\n"
       "[[handler]]\ntype = \"filesystem\"\npath = \"" (vector-ref EN 5) "\"\n")))
-  ; package mode: the same grants, no filesystem at all (its sources are the package's own)
+  ; package mode: the same grants, no filesystem at all (its sources are the package's own). keys = []
+  ; through the key handler (theater:simple/keys, wisp #178), where wisp-crypto is gone: an absent
+  ; block means none there too, but each child states every capability (PLAN, lux); process is still
+  ; inherited, so its block says max_processes = 0 (0307)
   (define package-manifest (lambda (token)
     (string-append
       "name = \"field-forwarder\"\nversion = \"0.1.0\"\npackage = \"" (vector-ref EN 9) "\"\n"
@@ -156,7 +159,7 @@
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
       "[[handler]]\ntype = \"lifecycle\"\n"
-      "[[handler]]\ntype = \"wisp-crypto\"\nkeys = []\n"
+      "[[handler]]\ntype = \"keys\"\nkeys = []\n"
       "[[handler]]\ntype = \"process\"\nallowed_programs = []\nmax_processes = 0\n")))
   (define field-sub-manifest (lambda (token) (if (string=? (vector-ref EN 9) "") (manifest token) (package-manifest token))))
   ; spawn a forwarder -> spawn-actor's result: from an inline manifest in package mode; in file mode

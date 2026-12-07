@@ -28,14 +28,25 @@ TOK=0123456789abcdef0123456789abcdef
 "$TR" -p "$P" eval "$s" "(field-door-manifest \"$T/root\" \"$TOK\" \"127.0.0.1:$N\")" > "$T/door.toml"
 "$TR" -p "$P" eval "$s" "(field-sub-manifest \"$TOK\")" > "$T/fwd.toml"
 # package mode (0290): the same templates' inline manifests. To run a probe under one, its package
-# becomes the built-in actor with a filesystem holding the probe; its handlers, wisp-crypto among
-# them, stay as generated.
-PKG=1   # start args (arg lines) are from v0.1.56
-[ "$(printf '%s\nv0.1.56\n' "$("$TR" --version | awk '{print $2}')" | sort -V | head -1)" = v0.1.56 ] || { PKG=0; echo "skip package mode (needs v0.1.56)"; }
-ev "(field-subscribe-package \"127.0.0.1:$N\" \"/no/package.wasm\" \"-\")" >/dev/null
+# becomes the built-in actor with a filesystem holding the probe; its handlers, keys among them, stay
+# as generated. Package mode runs on the key handler (theater:simple/keys, wisp #178), so its cases
+# need a theater-repl that knows it: one whose bundler takes a manifest granting keys. On such a
+# runtime wisp-crypto is gone, so a left-out keys block isn't inherited (KEYS=1).
+PKG=1
+mkdir -p "$T/kp"; printf '(+ 1 1)\n' > "$T/kp/x.wisp"
+printf 'name = "k"\nversion = "0.1.0"\npackage = "built-in"\n[[handler]]\ntype = "keys"\nkeys = []\n' > "$T/kp/m.toml"
+"$TR" bundle --manifest "$T/kp/m.toml" "$T/kp/out" "$T/kp" x.wisp >/dev/null 2>&1 || { PKG=0; echo "skip package mode (needs the key handler, wisp #178)"; }
+KEYS=$PKG
+# the forwarder's package manifest comes from subscribe.wisp in a session of its own (requiring it
+# beside server.wisp clashes on their shared names)
+sp=$("$TR" -p "$P" new subpkg)
+"$TR" -p "$P" eval "$sp" '(require subscribe "vendor/field/subscribe.wisp")' >/dev/null
+"$TR" -p "$P" eval "$sp" "(field-subscribe-package \"127.0.0.1:$N\" \"/no/package.wasm\" \"-\")" >/dev/null
 unpkg() { python3 -c "import sys; s=sys.stdin.read(); print('\n'.join('package = \"built-in\"' if l.startswith('package = ') else l for l in s.splitlines()) + '\n[[handler]]\ntype = \"filesystem\"\npath = \"x\"')"; }
 "$TR" -p "$P" eval "$s" "(field-package-door-manifest \"127.0.0.1:$N\" \"/no/package.wasm\" \"-\" \"$TOK\")" | unpkg > "$T/pkg-door.toml"
-"$TR" -p "$P" eval "$s" "(field-sub-manifest \"$TOK\")" | unpkg > "$T/pkg-fwd.toml"
+# its report line names subpkg's session; the probes report to $s, as every other case's do
+"$TR" -p "$P" eval "$sp" "(field-sub-manifest \"$TOK\")" | unpkg \
+  | sed "s/$("$TR" -p "$P" eval "$sp" '(self)' | tr -d '"')/$("$TR" -p "$P" eval "$s" '(self)' | tr -d '"')/" > "$T/pkg-fwd.toml"
 fails=0; check() { if [ "$2" = 1 ]; then echo "ok   $1"; else echo "FAIL $1  (${3:-})"; fails=$((fails + 1)); fi; }
 run() {   # run MANIFEST -> the probe's report
   local before after; before=$("$TR" -p "$P" read "$s" --after 0 | wc -l)
@@ -49,13 +60,30 @@ run() {   # run MANIFEST -> the probe's report
   done
   sleep 0.5
   "$TR" -p "$P" read "$s" --after 0 | tail -n +"$((before + 1))" | grep -o "probe [a-z]* [a-z]* [a-z]*" | tail -1; }
-for m in door fwd $([ $PKG = 1 ] && echo pkg-door pkg-fwd); do
+for m in door fwd; do
   check "$m: the manifest names no key (wisp-crypto keys = [])" "$(grep -q '^keys = \[\]$' "$T/$m.toml" && grep -q 'type = "wisp-crypto"' "$T/$m.toml" && echo 1)"
   got=$(run "$T/$m.toml")
   check "$m: a child under it can't sign, make a key or run a program" "$([ "$got" = "probe refused refused refused" ] && echo 1)" "$got"
   python3 -c "import sys; s=open(sys.argv[1]).read(); open(sys.argv[2],'w').write(s.replace('[[handler]]\ntype = \"wisp-crypto\"\nkeys = []\n',''))" "$T/$m.toml" "$T/$m-open.toml"
   got=$(run "$T/$m-open.toml")
-  check "$m: without the wisp-crypto block the same probe signs (it inherits)" "$([ "$got" = "probe signed made refused" ] && echo 1)" "$got"
+  if [ $KEYS = 1 ]; then   # the key handler: nothing inherits keys, block or no block
+    check "$m: without the wisp-crypto block it still can't sign (the key handler doesn't inherit)" "$([ "$got" = "probe refused refused refused" ] && echo 1)" "$got"
+  else
+    check "$m: without the wisp-crypto block the same probe signs (it inherits)" "$([ "$got" = "probe signed made refused" ] && echo 1)" "$got"
+  fi
+  python3 -c "import sys; s=open(sys.argv[1]).read(); open(sys.argv[2],'w').write(s.replace('[[handler]]\ntype = \"process\"\nallowed_programs = []\nmax_processes = 0\n',''))" "$T/$m.toml" "$T/$m-proc.toml"
+  got=$(run "$T/$m-proc.toml")
+  check "$m: without the process block it runs df (it inherits the node's process grant)" "$([ "$got" = "probe refused refused ran" ] && echo 1)" "$got"
+done
+# package mode, on the key handler: keys = [] states it, and an absent keys block isn't inherited
+# either; process still is, so its block is what refuses df
+for m in $([ $PKG = 1 ] && echo pkg-door pkg-fwd); do
+  check "$m: the manifest states no keys (keys handler, keys = []) and no wisp-crypto" "$(grep -q '^keys = \[\]$' "$T/$m.toml" && grep -q 'type = "keys"' "$T/$m.toml" && ! grep -q 'wisp-crypto' "$T/$m.toml" && ! grep -q 'type = "filesystem"' <(sed '$d' "$T/$m.toml" | sed '$d' | sed '$d') && echo 1)" "$(cat "$T/$m.toml")"
+  got=$(run "$T/$m.toml")
+  check "$m: a child under it can't sign, make a key or run a program" "$([ "$got" = "probe refused refused refused" ] && echo 1)" "$got"
+  python3 -c "import sys; s=open(sys.argv[1]).read(); open(sys.argv[2],'w').write(s.replace('[[handler]]\ntype = \"keys\"\nkeys = []\n',''))" "$T/$m.toml" "$T/$m-open.toml"
+  got=$(run "$T/$m-open.toml")
+  check "$m: without the keys block it still can't sign (the key handler doesn't inherit)" "$([ "$got" = "probe refused refused refused" ] && echo 1)" "$got"
   python3 -c "import sys; s=open(sys.argv[1]).read(); open(sys.argv[2],'w').write(s.replace('[[handler]]\ntype = \"process\"\nallowed_programs = []\nmax_processes = 0\n',''))" "$T/$m.toml" "$T/$m-proc.toml"
   got=$(run "$T/$m-proc.toml")
   check "$m: without the process block it runs df (it inherits the node's process grant)" "$([ "$got" = "probe refused refused ran" ] && echo 1)" "$got"

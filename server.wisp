@@ -457,8 +457,10 @@
   ; package (node.wisp): its door and forwarders run the same package's door.wisp and forwarder.wisp
   ; (under src; - for the package's root), from inline manifests, with no filesystem and no signing key; the door gets its
   ; node and address as start args, not door.conf. Nothing is written but the store.
-  ; the door's inline manifest in package mode: no filesystem, no signing key (wisp-crypto keys = [],
-  ; since a child without the block keeps its spawner's grant, lux)
+  ; the door's inline manifest in package mode: no filesystem, no signing key, no process. A package
+  ; runs on the key handler (theater:simple/keys, wisp #178), where wisp-crypto doesn't exist: keys = []
+  ; states it (an absent block means none there too, but each child states every capability: PLAN,
+  ; lux); process is still inherited, so it says max_processes = 0 (0307)
   (define field-package-door-manifest (lambda (addr pkg src token)
     (string-append
       "name = \"field-door\"\nversion = \"0.1.0\"\npackage = \"" pkg "\"\n"
@@ -468,7 +470,7 @@
       "[[handler]]\ntype = \"message-server\"\n"
       "[[handler]]\ntype = \"timer\"\n"
       "[[handler]]\ntype = \"lifecycle\"\n"
-      "[[handler]]\ntype = \"wisp-crypto\"\nkeys = []\n"
+      "[[handler]]\ntype = \"keys\"\nkeys = []\n"
       "[[handler]]\ntype = \"process\"\nallowed_programs = []\nmax_processes = 0\n")))
   (define field-package-serve (lambda (store addr pkg src)
     (begin
