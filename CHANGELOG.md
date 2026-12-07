@@ -10,7 +10,7 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## v0.1.26 — unreleased
+## v0.1.25 — unreleased
 
 - **A retry pass asks a bounded batch** (0315; ilse). peer.wisp's retry-refused asks at most 20 due
   refusals a pass, in recorded order (a parent comes back before the children waiting on it), and
@@ -21,8 +21,6 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 - **Transport reasons are matched whole** (lux, on #99): "X" or "admit: X", and a recorded line by
   its reason field, never as a substring, so a refusal whose reason quotes the words can't pass
   for transport and be retried forever. tests/test-peer-transient checks one stays final.
-
-## v0.1.25 — unreleased
 
 - **The way to the node failing is never a verdict on an event** (0314; ilse). peer.wisp treats a
   door's "the node is unreachable" and "the node gave no answer" as transport, like no reply or a
