@@ -562,7 +562,7 @@
   ; "at" every 15 s even when idle (forwarder.wisp KEEP-MS). On 12-07 server3's node, door and gate
   ; restarted, server2's subscription went with them, and its peer heard no close: it took the
   ; stream for live and followed nothing for an hour. Closed here, the follow subscribes again.
-  (define SILENT-S 90)
+  (define SILENT-S 35)   ; two missed keepalives (15 s) and some margin (it was 90: a cut cost 2.5 min, 12-07)
   (define silent? (lambda (name)
     (let (v (fol name)) (if (and (= (following? name) 1) (< SILENT-S (- (now-s) (vector-ref v 5)))) 1 0))))
   (define peer-follow (lambda (name remote-addr local-addr wants)
