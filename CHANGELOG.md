@@ -19,6 +19,10 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
   its peer, and it took the dead stream for live for an hour. tests/test-peer-silent: of two fake
   remotes, the one that goes quiet without closing is subscribed to again within 100 s, and the
   one sending keepalives keeps its one subscription.
+- **The peer package says what it's doing** (ilse). peer-package.wisp logs each direction's tick
+  result when it changes, and the reason its stream stops (data or close): labels and ids only,
+  never an event's text. A host with no REPL (server2 under root) then shows in its journal why a
+  follow stopped. On 12-07 server2's follow stopped after each catch-up, and nothing said why.
 
 ## v0.1.28 — 2026-12-07
 
