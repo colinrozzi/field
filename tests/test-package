@@ -36,13 +36,13 @@ for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25
 B=$("$TR" -p "$P" new boot)
 "$TR" -p "$P" eval "$B" '(key-new "t")' >/dev/null
 # the release's own manifest template (package/field-node.toml), filled in as a host fills it
-sed -e "s|@PACKAGE@|$PKG|g" -e "s|@KEY@|t|g" -e "s|@LISTEN@|127.0.0.1:$N|g" -e "s|@STATE@|$T/root|g" \
+sed -e "s|@PACKAGE@|$PKG|g" -e "s|@KEY@|t|g" -e "s|@LISTEN@|127.0.0.1:$N|g" -e "s|@STATE@|$T/root|g" -e "s|@DIR@|store|g" \
   "$H/package/field-node.toml" > "$T/node.toml"
 "$TR" -p "$P" eval "$B" "(spawn-actor \"$T/node.toml\")" > "$T/spawn"
 for i in $(seq 1 40); do ss -ltn | grep -q ":$N " && break; sleep 0.25; done
-python3 -I - "$TR" "$P" "$B" "$N" <<'PY'
-import hashlib, socket, subprocess, sys, time
-tr, port, sess, door = sys.argv[1:]
+python3 -I - "$TR" "$P" "$B" "$N" "$T" <<'PY'
+import hashlib, os, socket, subprocess, sys, time
+tr, port, sess, door = sys.argv[1:5]
 bad = []
 def check(name, cond, info=""):
     print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"  ({info})"))
@@ -75,6 +75,9 @@ time.sleep(2)
 try: buf += s.recv(65536)
 except Exception: pass
 check("and a live one", b.encode() in buf)
+T = sys.argv[5]
+check("the store is in its arg dir, under the restrict (store/events), and nowhere else",
+      os.path.isdir(f"{T}/root/store/events") and not os.path.exists(f"{T}/root/field"), sorted(os.listdir(f"{T}/root")))
 sys.exit(1 if bad else 0)
 PY
 r=$?

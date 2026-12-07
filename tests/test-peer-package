@@ -33,7 +33,7 @@ cat > "$T/peer.toml" <<M
 name = "field-peer"
 version = "0.1.0"
 package = "$T/field-peer.wasm"
-initial_state = "start field/peer-package.wisp\\nreport $BA\\narg in a-in\\narg out a-out\\narg remote 127.0.0.1:$NA\\narg local 127.0.0.1:$NB"
+initial_state = "start field/peer-package.wisp\\nreport $BA\\narg in a-in\\narg out a-out\\narg remote 127.0.0.1:$NA\\narg local 127.0.0.1:$NB\\narg dir field"
 [[handler]]
 type = "self"
 [[handler]]

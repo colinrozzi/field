@@ -1,18 +1,23 @@
 ; peer-package.wisp — a peer as a package's start file (experiment 0307): follows a remote store into
 ; the local one and the local one into the remote, both by subscription, as field/desktop/serve-peer.wisp
 ; does for the desktop, with everything it needs as start args instead of a file. Its state (cursors,
-; refusals, pending blobs) is under field/peers/ in its own filesystem, never the node's store.
+; refusals, pending blobs) is under <dir>/peers/ in its own filesystem, never the node's store.
 ;   start peer-package.wisp
 ;   arg in <name>          the direction remote -> local (its cursor and refusals are named so)
 ;   arg out <name>         the direction local -> remote
 ;   arg remote <addr>      the remote node: host:port, or tls:<name>:<host>:<port>:<key> through a
 ;                          gate, <key> the key the gate challenges (the peer's own, single-purpose)
 ;   arg local <host:port>  the local node (loopback)
+;   arg dir <dir>          where its state is kept (under <dir>/peers), relative to the filesystem
+;                          root, as node.wisp's
 ; A missing arg stops the start file, so a peer never runs half-configured.
+; its directory first, before a module names a path as it loads
+(require paths "./paths.wisp")
+(match (field-dir-set! (start-arg "dir")) ((ok d) d) ((err e) (error (string-append "arg dir: " e))))
 (require peer "./peer.wisp")
 (event-buffer 64)
-(fs-mkdir "field")
-(fs-mkdir "field/peers")
+(fs-mkdir (field-dir))
+(fs-mkdir (fpath "peers"))
 (define IN (start-arg "in"))
 (define OUT (start-arg "out"))
 (define REMOTE (start-arg "remote"))
