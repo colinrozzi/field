@@ -10,7 +10,17 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## v0.1.28 — unreleased
+## v0.1.29 — unreleased
+
+- **A followed stream that goes silent is dropped and subscribed again** (ilse). peer.wisp records
+  when each followed stream last delivered a frame, and the minute tick closes one silent for 90 s
+  (a forwarder sends "at" every 15 s even when idle), so the follow subscribes again. On 12-07
+  server3's node, door and gate restarted, server2's subscription went with them, no close reached
+  its peer, and it took the dead stream for live for an hour. tests/test-peer-silent: of two fake
+  remotes, the one that goes quiet without closing is subscribed to again within 100 s, and the
+  one sending keepalives keeps its one subscription.
+
+## v0.1.28 — 2026-12-07
 
 - **The gate as a package** (0308; ilse). gate-package.wisp is the gate's start file (args me,
   store, listen, dir), and package/field-gate.toml its template, so `nix build .#packages` and

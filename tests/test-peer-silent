@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# tests/test-peer-silent — a followed stream that goes silent without a close is dropped and
+# subscribed again (12-07: server3's node, door and gate restarted, server2's subscription went with
+# them, no close reached its peer, and it followed nothing for an hour). Two fake remotes: one
+# answers sub and then says nothing, never closing; the other sends "at -" every 15 s, as a
+# forwarder does when idle. Ticking the follow for about 100 s (SILENT-S is 90):
+#   - the silent one is subscribed to again
+#   - the live one keeps its one subscription
+#   tests/test-peer-silent   (THEATER_REPL: a theater-repl with relative requires; about 2 minutes)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free); NS=$(free); NA=$(free); NL=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; kill $FAKE 2>/dev/null; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+python3 -I - "$NS" "$NA" "$NL" "$T" <<'PY' &
+import socket, sys, threading, time
+ns, na, nl, T = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+def note(f):
+    with open(f"{T}/{f}", "a") as a: a.write("sub\n")
+def remote(c, alive, tag):
+    f = c.makefile("rb")
+    try:
+        if f.readline().startswith(b"sub "):
+            note(tag); c.sendall(b"ok 0\n")
+            while True:
+                time.sleep(15)
+                if alive: c.sendall(b"at -\n")
+    except Exception: pass
+def local(c, alive, tag):
+    try:
+        while c.recv(4096): pass
+    except Exception: pass
+def listen(port, fn, alive, tag):
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", port)); s.listen(8)
+    while True:
+        c, _ = s.accept(); threading.Thread(target=fn, args=(c, alive, tag), daemon=True).start()
+threading.Thread(target=listen, args=(ns, remote, False, "silent"), daemon=True).start()
+threading.Thread(target=listen, args=(na, remote, True, "alive"), daemon=True).start()
+listen(nl, local, False, "")
+PY
+FAKE=$!
+for i in $(seq 1 40); do ss -ltn | grep -q ":$NL " && break; sleep 0.25; done
+p=$("$TR" -p "$P" new peer)
+"$TR" -p "$P" eval "$p" - >/dev/null 2>&1 <<W
+(require paths "vendor/field/paths.wisp")
+(field-dir-set! "p")
+(require peer "vendor/field/peer.wisp")
+(fs-mkdir "p") (fs-mkdir "p/peers")
+(define on-data (lambda (e) (let (r (peer-follow-data "s" e)) (if (string=? r "other") (peer-follow-data "a" e) r))))
+(define on-close (lambda (e) (let (r (peer-follow-closed "s" e)) (if (string=? r "other") (peer-follow-closed "a" e) r))))
+(define tick (lambda () (list (peer-follow-tick "s" "127.0.0.1:$NS" "127.0.0.1:$NL" (list)) (peer-follow-tick "a" "127.0.0.1:$NA" "127.0.0.1:$NL" (list)))))
+(tick)
+W
+subs() { grep -c . "$T/$1" 2>/dev/null || echo 0; }
+sleep 3
+first="$(subs silent) $(subs alive)"
+for i in 1 2 3 4 5 6 7 8 9 10; do sleep 10; "$TR" -p "$P" eval "$p" '(tick)' >/dev/null 2>&1; done
+fails=0
+[ "$first" = "1 1" ] || { echo "FAIL each fake didn't get one sub at first: $first"; fails=1; }
+[ "$(subs silent)" -ge 2 ] && echo "ok   a silent stream is subscribed to again" || { echo "FAIL a silent stream wasn't subscribed to again ($(subs silent) subs)"; fails=1; }
+[ "$(subs alive)" = 1 ] && echo "ok   a stream with keepalives keeps its one subscription" || { echo "FAIL a live stream was subscribed to again ($(subs alive) subs)"; fails=1; }
+[ $fails = 0 ] && echo "test-peer-silent: ok" || { echo "test-peer-silent: FAILED"; exit 1; }
