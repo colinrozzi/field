@@ -22,7 +22,7 @@
 ;   field/scope-index/...      the seen entries by scope (see "the scope index")
 (module store
   (provide field-start field-append field-admit field-get field-exists field-file
-           field-follow field-follow-n field-seen-head field-subscribe field-scope
+           field-follow field-follow-n field-walk field-seen-entries field-seen-head field-subscribe field-scope
            event-id event-author event-scope event-kind event-time
            event-parents event-links event-body event-sig bad? bad-reason
            field-blob-put field-blob-get field-blob-exists)
@@ -320,6 +320,10 @@
   (define seen-entries (lambda (e)
     (map words (lines (event-body e)))))
 
+  ; for a reader that pages by seen event (server.wisp's pull and after): up to n seen events after
+  ; `after` -> (list cursor events more), and one seen event's entries (id scope kind)
+  (define field-walk (lambda (after n) (walk after n (list))))
+  (define field-seen-entries (lambda (e) (seen-entries e)))
   ; the seen event after `after` ("" = the first), or ""
   (define seen-after (lambda (after)
     (if (string=? after "") (read-or (fpath "seen-first") "")

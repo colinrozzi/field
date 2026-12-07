@@ -160,12 +160,29 @@
                 (string-append out (list-get e 0) " " (list-get e 1) " " (list-get e 2) " "
                                (num->str (string-len f)) "\n" f)))))))))
 
+  ; A page of whole seen events, stopping before the one that would take the reply past PAGE-BYTES
+  ; (the first is always taken): a reply is built by string-append, so its cost grows with the
+  ; square of its bytes, and a full page of larger events ran a node past its step limit (12-06,
+  ; 764,373 of 1,000,000 steps even after #88). -> (list records cursor stopped), cursor the last
+  ; seen event included, so a reader asks again from there and misses nothing.
+  (define PAGE-BYTES 16384)
+  (define page-of (lambda (evs ps i out cursor)
+    (if (>= i (length evs)) (list out cursor 0)
+      (let (e (list-get evs i))
+        (let (piece (pull-records (keep-wanted (field-seen-entries e) ps 0 (list)) 0 ""))
+          (if (and (< 0 (string-len out)) (< PAGE-BYTES (+ (string-len out) (string-len piece))))
+            (list out cursor 1)
+            (page-of evs ps (+ i 1) (string-append out piece) (event-id e))))))))
+  ; up to n seen events after `after` for prefixes ps -> the reply's body ("<cursor> <more>\n" records)
+  (define page-reply (lambda (after ps n)
+    (let (w (field-walk after n))
+      (let (p (page-of (list-get w 1) ps 0 "" after))
+        (string-append (orz (list-get p 1)) " " (num->str (if (= (list-get p 2) 1) 1 (list-get w 2))) "\n"
+                       (list-get p 0))))))
   (define do-pull (lambda (w)
     (if (< (length w) 2) (err-reply "pull wants <after>")
       (if (= (field-after-ok? (list-get w 1)) 0) (err-reply "unknown cursor")
-      (let (f (field-follow-n (dash (list-get w 1)) "" "" PULL-PAGE))
-        (ok-reply (string-append (orz (list-get f 0)) " " (num->str (list-get f 2)) "\n"
-                                 (pull-records (list-get f 1) 0 ""))))))))
+        (ok-reply (page-reply (dash (list-get w 1)) (list) PULL-PAGE))))))
 
   ; after <pos|-> <prefixes|-> <limit>: pull with prefixes, for the interface (0275 stage 2). The
   ; limit is capped at AFTER-MAX: 50 events of at most MAX-REQUEST each keeps a reply under 1 MB
@@ -185,9 +202,7 @@
           (if (= (field-after-ok? (list-get w 1)) 0) (err-reply "unknown cursor")
           (let (ps (if (string=? (list-get w 2) "-") (list) (split-from (list-get w 2) b-comma 0 (list))))
             (if (< 16 (length ps)) (err-reply "after takes at most 16 prefixes")
-              (let (f (field-follow-n (dash (list-get w 1)) "" "" (if (< AFTER-MAX n) AFTER-MAX n)))
-                (ok-reply (string-append (orz (list-get f 0)) " " (num->str (list-get f 2)) "\n"
-                                         (pull-records (keep-wanted (list-get f 1) ps 0 (list)) 0 ""))))))))))))
+              (ok-reply (page-reply (dash (list-get w 1)) ps (if (< AFTER-MAX n) AFTER-MAX n)))))))))))
 
   ; ── watchers: connections told about each new event ──────────────────
   (define WATCHERS (fpath "watchers"))
