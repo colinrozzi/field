@@ -1,0 +1,56 @@
+# The field node's manifest template (0307): field-node.wasm is bundled against this file
+# (`bundle --manifest`), so the package imports exactly these handlers' interfaces and no others. A
+# host writes its own manifest from it: the same handler types (a missing one fails the spawn),
+# every grant stated (colinrozzi/root's README), the @NAMES@ filled in:
+#   @PACKAGE@  where the host put field-node.wasm
+#   @KEY@      the store's name, and the key its field.seen events are signed with (only those)
+#   @LISTEN@   the door's address, loopback (a gate relays to it)
+#   @STATE@    the store's directory
+# Its door and forwarders are its children (message-server senders children, the runtime for
+# children only), spawned from this package with no filesystem and no key. df is what its store
+# runs before keeping a blob; random makes its door's token.
+name = "field-node"
+version = "0.1.0"
+package = "@PACKAGE@"
+initial_state = "start field/node.wisp\narg store @KEY@\narg listen @LISTEN@\narg package @PACKAGE@\narg src field"
+
+[[handler]]
+type = "self"
+
+[[handler]]
+type = "timer"
+
+[[handler]]
+type = "filesystem"
+path = "@STATE@"
+
+[[handler]]
+type = "lifecycle"
+
+[[handler]]
+type = "message-server"
+senders = ["children"]
+
+[[handler]]
+type = "runtime"
+
+[[handler]]
+type = "tcp"
+allowed_listen = ["@LISTEN@"]
+allowed_connect = []
+
+[[handler]]
+type = "process"
+allowed_programs = ["df"]
+max_processes = 2
+
+[[handler]]
+type = "keys"
+keys = ["@KEY@"]
+
+[[handler]]
+type = "random"
+
+[permission_policy.runtime]
+type = "restrict"
+config = { inspect = false, mutate = false, children = true }

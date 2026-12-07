@@ -57,3 +57,14 @@ jobs:
             echo "::endgroup::"
           done
           [ "$failed" = 0 ]
+  # the packages a release publishes (release.yml) still build, from this commit
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Build
+        run: nix build .#packages -L && cat result/*.sha256

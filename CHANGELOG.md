@@ -12,6 +12,14 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
 ## v0.1.20 — unreleased
 
+- **The node and its peer are released as packages** (0307; ilse). `nix build .#packages` bundles
+  field-node.wasm and field-peer.wasm with theater-repl v0.1.66's `bundle --manifest` (the release
+  binary, by its sha256) against the manifest templates in package/, so each imports exactly what
+  its template grants; rebuilds give the same bytes. A tag colinrozzi pushes publishes both, their
+  sha256s and the templates as an immutable release (.github/workflows/release.yml, root's shape:
+  a read-only build job, a separate publish job). A host takes the release as a pinned input and
+  writes its own manifests from the templates. tests.yml builds the packages on every pull request.
+
 - **pull and after pages are bounded** (ec78afbf; ilse, remy). A page takes whole seen events while
   the reply stays within 16 KB (the first is always taken, so one larger event still goes alone);
   the cursor is the last seen event included and more says the rest follows. The walk is lazy, one
