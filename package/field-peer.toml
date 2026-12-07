@@ -1,0 +1,49 @@
+# The peer's manifest template (0307): field-peer.wasm is bundled against this file, so it imports
+# exactly these handlers' interfaces. It follows a remote store into the local node and the local
+# node out to the remote, both by subscription (peer-package.wisp). A host writes its own manifest
+# from it, the same handler types, every grant stated, the @NAMES@ filled in:
+#   @PACKAGE@  where the host put field-peer.wasm
+#   @IN@ @OUT@ the cursor names for each direction
+#   @REMOTE@   the remote, tls:<host>:<sni>:<port>:<key>, through its gate
+#   @KEY@      the peer's key: it signs only the gate's challenge
+#   @LOCAL@    the local node's door
+#   @GATE@     the gate's host:port, as in @REMOTE@
+#   @STATE@    the cursors' directory
+# tcp to the node and the gate only, never a listen; the gate's certificate verified, never
+# skip_verify; no process, no runtime.
+name = "field-peer"
+version = "0.1.0"
+package = "@PACKAGE@"
+initial_state = "start field/peer-package.wisp\narg in @IN@\narg out @OUT@\narg remote @REMOTE@\narg local @LOCAL@"
+
+[[handler]]
+type = "self"
+
+[[handler]]
+type = "timer"
+
+[[handler]]
+type = "filesystem"
+path = "@STATE@"
+
+[[handler]]
+type = "message-server"
+senders = []
+
+[[handler]]
+type = "tcp"
+allowed_listen = []
+allowed_connect = ["@LOCAL@", "@GATE@"]
+client_tls = { enabled = true, skip_verify = false, auto_handshake = false }
+
+[[handler]]
+type = "keys"
+keys = ["@KEY@"]
+
+[[handler]]
+type = "process"
+allowed_programs = []
+max_processes = 0
+
+[permission_policy.runtime]
+type = "disallow"
