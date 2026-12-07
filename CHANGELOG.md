@@ -10,6 +10,17 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.32 — 2026-12-07
+
+- **eventmodel answers a record and a result** (field PR 104; wisp ticket a3fce7c623e8, compiled
+  Wisp M2; ilse, lux). event-parse and event-read answer `(ok event)` or `(err "error: why")` (the
+  same text as before), `event` a record `(id sig author scope kind time parents links body)`, the
+  lists typed `(list string)`; scope-covers? answers true or false. The provides carry contract-out,
+  which is eventmodel's interface whether interpreted or compiled to a package. store.wisp keeps its
+  exported names (event-id ... event-body, bad?, bad-reason), now reading the record and the result,
+  so nothing else changes. **WISP is now v0.1.68** (contract-out, wisp #182): this release needs
+  that runtime or newer; CI and the flake's bundler pin v0.1.68.
+
 ## v0.1.31 — 2026-12-07
 
 - **A seen event's scope names its store, not its directory** (ticket d4dd917a; ilse). store.wisp
