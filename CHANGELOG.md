@@ -10,6 +10,30 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.18 — 2026-12-06
+
+From release-0.1: v0.1.17 plus package mode on the key handler, a peer as a package, and a follow fix
+(0307: server2's field node).
+- **Package mode needs the key handler** (theater:simple/keys, wisp #178, v0.1.65+). Its door and
+  forwarder templates state `[[handler]] type = "keys"` with `keys = []` instead of wisp-crypto,
+  which that runtime doesn't have (and plain theater never had); process stays `max_processes = 0`.
+  Under the key handler a left-out keys block means none too, but each child states every capability
+  (lux). File mode keeps wisp-crypto for server3's v0.1.55.
+- **peer-package.wisp:** a peer as a package's start file, following a remote store into the local
+  one and back by subscription (as field/desktop/serve-peer.wisp does), with `arg in`, `arg out`,
+  `arg remote` (host:port or a tls gate spec with its key) and `arg local`; its cursors in its own
+  filesystem.
+- **A follow fix:** `at -` (nothing after the cursor yet: an empty remote store) was taken for a bad
+  frame, stopping the follow until the remote held an event (the next minute tick caught up). Now
+  it's consumed and the cursor stays (beck found it).
+- **Tests follow the runtime:** test-children-keys' package cases check the keys block (and that a
+  left-out one isn't inherited either) where the bundler knows the key handler, and skip elsewhere;
+  their forwarder case now really is package mode (it had been checking file mode's). test-boot
+  grants the node its key by name on a key-handler runtime, as server3's node.toml must when its
+  runtime moves. test-package grants keys and random. tests/test-peer-package: the peer package
+  syncs two nodes both ways.
+- CI's pin is v0.1.66 (the key handler); WISP stays v0.1.55 for file mode.
+
 ## v0.1.17 — 2026-12-06
 
 From release-0.1: v0.1.16 plus a following peer retries its refusals. peer-follow-tick retried
