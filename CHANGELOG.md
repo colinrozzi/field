@@ -10,7 +10,7 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## v0.1.20 — unreleased
+## v0.1.21 — unreleased
 
 - **The node and its peer are released as packages** (0307; ilse). `nix build .#packages` bundles
   field-node.wasm and field-peer.wasm with theater-repl v0.1.66's `bundle --manifest` (the release
@@ -19,6 +19,13 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
   sha256s and the templates as an immutable release (.github/workflows/release.yml, root's shape:
   a read-only build job, a separate publish job). A host takes the release as a pinned input and
   writes its own manifests from the templates. tests.yml builds the packages on every pull request.
+- **The node's template states lifecycle `monitor = true`** (lux): its door and forwarders are linked
+  to it and end with it (the 12-04 orphan door on server3 came from false). tests/test-package now
+  bundles with `--manifest` and spawns from package/field-node.toml itself, filled in as a host fills
+  it, and checks that stopping the node ends its door and frees the address. (It stops the node with
+  `stop-actor` from its spawner: `theater-repl stop` stops sessions only.)
+
+## v0.1.20 — 2026-12-06
 
 - **pull and after pages are bounded** (ec78afbf; ilse, remy). A page takes whole seen events while
   the reply stays within 16 KB (the first is always taken, so one larger event still goes alone);
