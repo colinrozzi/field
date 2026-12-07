@@ -10,6 +10,13 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## unreleased
+
+- **A silent followed stream is dropped after 35 s, not 90** (ilse; tova). Forwarders send "at"
+  every 15 s, so 35 s is two missed keepalives and some margin. server2's in-stream is cut about
+  every 3 minutes and the cut reaches its peer as silence, so at 90 s each cut cost about 2.5
+  minutes; now about one. tests/test-peer-silent runs in about a minute.
+
 ## v0.1.29 — unreleased
 
 - **A followed stream that goes silent is dropped and subscribed again** (ilse). peer.wisp records

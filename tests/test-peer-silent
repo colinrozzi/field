@@ -3,10 +3,10 @@
 # subscribed again (12-07: server3's node, door and gate restarted, server2's subscription went with
 # them, no close reached its peer, and it followed nothing for an hour). Two fake remotes: one
 # answers sub and then says nothing, never closing; the other sends "at -" every 15 s, as a
-# forwarder does when idle. Ticking the follow for about 100 s (SILENT-S is 90):
+# forwarder does when idle. Ticking the follow for about 55 s (SILENT-S is 35):
 #   - the silent one is subscribed to again
 #   - the live one keeps its one subscription
-#   tests/test-peer-silent   (THEATER_REPL: a theater-repl with relative requires; about 2 minutes)
+#   tests/test-peer-silent   (THEATER_REPL: a theater-repl with relative requires; about a minute)
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
 free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
@@ -58,7 +58,7 @@ W
 subs() { grep -c . "$T/$1" 2>/dev/null || echo 0; }
 sleep 3
 first="$(subs silent) $(subs alive)"
-for i in 1 2 3 4 5 6 7 8 9 10; do sleep 10; "$TR" -p "$P" eval "$p" '(tick)' >/dev/null 2>&1; done
+for i in 1 2 3 4 5; do sleep 10; "$TR" -p "$P" eval "$p" '(tick)' >/dev/null 2>&1; done
 fails=0
 [ "$first" = "1 1" ] || { echo "FAIL each fake didn't get one sub at first: $first"; fails=1; }
 [ "$(subs silent)" -ge 2 ] && echo "ok   a silent stream is subscribed to again" || { echo "FAIL a silent stream wasn't subscribed to again ($(subs silent) subs)"; fails=1; }
