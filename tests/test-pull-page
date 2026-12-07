@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# tests/test-pull-page — a full pull page fits the node's step limit (v0.1.19): on a throwaway daemon,
+# a node with 130 events (two full pages and some) answers 'pull -' and 'pull <cursor>' with a page and
+# 'more' set, and logs no 'evaluation step limit'. From v0.1.15 to v0.1.18 every read re-ran admit's
+# header checks, a 64-event page ran out of steps, and every pull on server3's node failed (12-06).
+#   tests/test-pull-page   (THEATER_REPL)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free); N=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+s=$("$TR" -p "$P" new node)
+FIELD_SERVE=door "$H/tests/node-start" t "$N" "$T/root" | "$TR" -p "$P" eval "$s" - >/dev/null 2>&1
+for i in $(seq 1 40); do ss -ltn | grep -q ":$N " && break; sleep 0.25; done
+K=$("$TR" -p "$P" new keys)
+python3 -I - "$TR" "$P" "$K" "$N" "$s" <<'PY'
+import hashlib, socket, subprocess, sys, time
+tr, port, keys, node_port, node_session = sys.argv[1:]
+bad = []
+def check(name, cond, info=""):
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"  ({info})"))
+    if not cond: bad.append(name)
+def ev(sess, form): return subprocess.run([tr, "-p", port, "eval", sess, form], capture_output=True, text=True).stdout.strip()
+A = ev(keys, '(match (key-new "a") ((ok p) p) ((err e) e))').strip('"')
+c = socket.create_connection(("127.0.0.1", int(node_port)))
+for k in range(130):
+    body = f"event {k} " + "y" * 300
+    text = f"field 1\nauthor {A}\nscope x/pages\nkind x.note\ntime {int(time.time() * 1000) + k}\nbody {len(body.encode())}\n{body}"
+    eid = hashlib.sha256(text.encode()).hexdigest()
+    sig = ev(keys, f'(match (sign "a" "{eid}") ((ok v) v) ((err e) e))').strip('"')
+    c.sendall(f"admit {sig} {len(text.encode())}\n".encode() + text.encode()); c.recv(4096)
+c.close()
+def pull(after):
+    s = socket.create_connection(("127.0.0.1", int(node_port)), timeout=30); s.sendall(f"pull {after}\n".encode())
+    buf = b""
+    while b"\n" not in buf:
+        d = s.recv(65536)
+        if not d: break
+        buf += d
+    s.close()
+    head = buf.split(b"\n", 1)[0].decode(errors="replace").split(" ")
+    rest = buf.split(b"\n", 1)[1] if b"\n" in buf else b""
+    return head, rest
+h, rest = pull("-")
+check("pull - answers ok", h[0] == "ok", " ".join(h)[:120])
+cur = rest.split(b"\n", 1)[0].decode(errors="replace").split(" ") if h[0] == "ok" else []
+check("its page says more", len(cur) == 2 and len(cur[0]) == 64 and cur[1] == "1", str(cur)[:120])
+if len(cur) == 2 and len(cur[0]) == 64:
+    h2, rest2 = pull(cur[0])
+    cur2 = rest2.split(b"\n", 1)[0].decode(errors="replace").split(" ") if h2[0] == "ok" else []
+    check("the next page answers ok and says more", h2[0] == "ok" and len(cur2) == 2 and cur2[1] == "1", " ".join(h2)[:120])
+log = subprocess.run([tr, "-p", port, "read", node_session, "--after", "0"], capture_output=True, text=True).stdout
+check("the node logged no step-limit error", "step limit" not in log, [l for l in log.split("\n") if "step limit" in l][:1])
+print("test-pull-page:", "ok" if not bad else f"{len(bad)} failed")
+sys.exit(1 if bad else 0)
+PY
