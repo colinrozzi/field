@@ -22,7 +22,7 @@
 ;   field/scope-index/...      the seen entries by scope (see "the scope index")
 (module store
   (provide field-start field-append field-admit field-get field-exists field-file
-           field-follow field-follow-n field-walk field-seen-entries field-seen-head field-subscribe field-scope
+           field-follow field-follow-n field-walk field-seen-entries field-seen-next field-seen-read field-seen-head field-subscribe field-scope
            event-id event-author event-scope event-kind event-time
            event-parents event-links event-body event-sig bad? bad-reason
            field-blob-put field-blob-get field-blob-exists)
@@ -338,12 +338,32 @@
             (append acc (filter (lambda (w) (= (want-line w scope prefix) 1)) (seen-entries e))))
           acc es)))
 
+  ; One of this store's own seen events, read for walking the chain: its id and body (the entry lines)
+  ; only, as an event with the other fields empty, or a failure. Not parsed: this store wrote and admitted
+  ; it, and a walk reads one per seen event, so the full parse (about 5,000 steps each) made a 64-event
+  ; page cost over half the node's step limit (ec78afbf). The body is what follows the "body <n>" line,
+  ; and must be n bytes long; anything else is a failure, which ends the walk as a bad parse did.
+  (define seen-read (lambda (id)
+    (if (= (field-exists id) 0) (bad "no such event")
+      (match (fs-read-text (event-path id))
+        ((ok t) (let (i (string-index t "\nbody " 0))
+                  (if (< i 0) (bad "no body line")
+                    (let (j (string-index t b-nl (+ i 1)))
+                      (if (< j 0) (bad "no body line")
+                        (let (n (str->num (substring t (+ i 6) j)))
+                          (if (not (= (+ (+ j 1) n) (string-len t))) (bad "wrong body length")
+                            (mk-seen id (substring t (+ j 1) (string-len t))))))))))
+        ((err e) (bad "cannot read event"))))))
+  (define mk-seen (lambda (id body) (list id "" "" "" "" "" (list) (list) body)))
+  (define field-seen-read (lambda (id) (seen-read id)))
+  (define field-seen-next (lambda (after) (seen-after after)))
+
   ; up to n seen events after `after`, oldest first -> (list cursor events more)
   (define walk (lambda (after n acc)
     (let (next (seen-after after))
       (if (string=? next "") (list after (reverse acc) 0)
         (if (= n 0) (list after (reverse acc) 1)
-          (let (e (field-get next))
+          (let (e (seen-read next))
             (if (bad? e) (list after (reverse acc) 0)
               (walk next (- n 1) (cons e acc)))))))))
 

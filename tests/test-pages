@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# tests/test-pages — pull and after pages (ec78afbf): on a throwaway daemon, a node holding 40 events of
+# 10 KB bodies and 90 of 300 bytes, paged through with 'pull' and with 'after <pos> - 50':
+#   - every admitted event comes back exactly once across the pages, in seen order, and nothing else;
+#   - each reply stays within PAGE-BYTES (16384), or holds a single seen event;
+#   - the node's busiest evaluation (theater-repl inspect, 'steps: most') stays under 400,000 of its
+#     1,000,000, and it logs no step-limit error. (v0.1.19's 64-event pages took about 750,000.)
+#   tests/test-pages   (THEATER_REPL)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free); N=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+s=$("$TR" -p "$P" new node)
+FIELD_SERVE=door "$H/tests/node-start" t "$N" "$T/root" | "$TR" -p "$P" eval "$s" - >/dev/null 2>&1
+for i in $(seq 1 40); do ss -ltn | grep -q ":$N " && break; sleep 0.25; done
+K=$("$TR" -p "$P" new keys)
+python3 -I - "$TR" "$P" "$K" "$N" "$s" <<'PY'
+import hashlib, socket, subprocess, sys, time
+tr, port, keys, node_port, node_session = sys.argv[1:]
+bad = []
+def check(name, cond, info=""):
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"  ({info})"))
+    if not cond: bad.append(name)
+def ev(sess, form): return subprocess.run([tr, "-p", port, "eval", sess, form], capture_output=True, text=True).stdout.strip()
+A = ev(keys, '(match (key-new "a") ((ok p) p) ((err e) e))').strip('"')
+c = socket.create_connection(("127.0.0.1", int(node_port)))
+ids = []
+for k in range(130):
+    body = f"event {k} " + ("z" * 10000 if k % 13 < 4 else "y" * 300)
+    text = f"field 1\nauthor {A}\nscope x/pages\nkind x.note\ntime {int(time.time() * 1000) + k}\nbody {len(body.encode())}\n{body}"
+    eid = hashlib.sha256(text.encode()).hexdigest()
+    sig = ev(keys, f'(match (sign "a" "{eid}") ((ok v) v) ((err e) e))').strip('"')
+    c.sendall(f"admit {sig} {len(text.encode())}\n".encode() + text.encode()); r = c.recv(4096)
+    ids.append(eid)
+c.close()
+def ask(line):
+    s = socket.create_connection(("127.0.0.1", int(node_port)), timeout=30); s.sendall(line.encode())
+    buf = b""
+    while True:
+        if b"\n" in buf:
+            n = int(buf.split(b"\n", 1)[0].split(b" ")[1]); hl = buf.index(b"\n") + 1
+            if len(buf) >= hl + n: break
+        d = s.recv(65536)
+        if not d: break
+        buf += d
+    s.close()
+    head, _, rest = buf.partition(b"\n")
+    return head.decode(errors="replace").split(" "), rest[:int(head.split(b" ")[1])] if head.startswith(b"ok") else rest
+def records(payload):   # "<cursor> <more>\n" then "<id> <scope> <kind> <len>\n<file>"...
+    top, _, p = payload.partition(b"\n"); got = []; i = 0
+    while i < len(p):
+        j = p.index(b"\n", i); w = p[i:j].split(b" "); got.append(w[0].decode()); i = j + 1 + int(w[3])
+    cur, more = top.decode().split(" ")
+    return cur, more, got
+def page_all(make):
+    cur, got, pages, over, errs = "-", [], 0, [], []
+    while pages < 500:
+        h, payload = ask(make(cur)); pages += 1
+        if h[0] != "ok": errs.append(" ".join(h)); break
+        c2, more, recs = records(payload)
+        if len(payload) > 16384 + 200 and len(recs) > 1: over.append(len(payload))
+        got += recs; cur = c2
+        if more == "0": break
+    return got, pages, over, errs
+for name, make in (("pull", lambda c: f"pull {c}\n"), ("after", lambda c: f"after {c} - 50\n")):
+    got, pages, over, errs = page_all(make)
+    check(f"{name}: every event once, in order, across {pages} pages", got == ids and not errs, f"{len(got)} of {len(ids)}, {errs[:1]}")
+    check(f"{name}: each reply within PAGE-BYTES or a single seen event", not over, str(over[:3]))
+out = subprocess.run([tr, "-p", port, "inspect", node_session], capture_output=True, text=True).stdout
+most = int(([l for l in out.split("\n") if "steps:" in l] or ["steps: most -1"])[0].split()[2])
+check(f"the node's busiest evaluation stays under 400,000 steps (most {most})", 0 <= most < 400000, str(most))
+log = subprocess.run([tr, "-p", port, "read", node_session, "--after", "0"], capture_output=True, text=True).stdout
+check("the node logged no step-limit error", "step limit" not in log)
+print("test-pages:", "ok" if not bad else f"{len(bad)} failed")
+sys.exit(1 if bad else 0)
+PY

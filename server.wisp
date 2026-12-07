@@ -161,24 +161,28 @@
                                (num->str (string-len f)) "\n" f)))))))))
 
   ; A page of whole seen events, stopping before the one that would take the reply past PAGE-BYTES
-  ; (the first is always taken): a reply is built by string-append, so its cost grows with the
-  ; square of its bytes, and a full page of larger events ran a node past its step limit (12-06,
-  ; 764,373 of 1,000,000 steps even after #88). -> (list records cursor stopped), cursor the last
-  ; seen event included, so a reader asks again from there and misses nothing.
+  ; (the first is always taken), so a reply's size, and the copying string-append does to build it,
+  ; stay bounded. Steps go by events, not bytes: a 64-event page cost about 750,000 of the node's
+  ; 1,000,000 whether the bodies were 300 bytes or 10 KB (12-06, after #88), most of it parsing each
+  ; seen event in full. -> (list records cursor stopped), cursor the last seen event included, so a
+  ; reader asks again from there and misses nothing.
   (define PAGE-BYTES 16384)
-  (define page-of (lambda (evs ps i out cursor)
-    (if (>= i (length evs)) (list out cursor 0)
-      (let (e (list-get evs i))
-        (let (piece (pull-records (keep-wanted (field-seen-entries e) ps 0 (list)) 0 ""))
-          (if (and (< 0 (string-len out)) (< PAGE-BYTES (+ (string-len out) (string-len piece))))
-            (list out cursor 1)
-            (page-of evs ps (+ i 1) (string-append out piece) (event-id e))))))))
+  ; The walk is lazy: one seen event at a time (field-seen-next, field-seen-read: its body only, not
+  ; parsed), so a page reads no seen event it won't send, and stops after n of them.
+  (define page-of (lambda (ps n out cursor)
+    (if (= n 0) (list out cursor 1)
+      (let (next (field-seen-next cursor))
+        (if (string=? next "") (list out cursor 0)
+          (let (e (field-seen-read next))
+            (if (bad? e) (list out cursor 0)
+              (let (piece (pull-records (keep-wanted (field-seen-entries e) ps 0 (list)) 0 ""))
+                (if (and (< 0 (string-len out)) (< PAGE-BYTES (+ (string-len out) (string-len piece))))
+                  (list out cursor 1)
+                  (page-of ps (- n 1) (string-append out piece) next))))))))))
   ; up to n seen events after `after` for prefixes ps -> the reply's body ("<cursor> <more>\n" records)
   (define page-reply (lambda (after ps n)
-    (let (w (field-walk after n))
-      (let (p (page-of (list-get w 1) ps 0 "" after))
-        (string-append (orz (list-get p 1)) " " (num->str (if (= (list-get p 2) 1) 1 (list-get w 2))) "\n"
-                       (list-get p 0))))))
+    (let (p (page-of ps n "" after))
+      (string-append (orz (list-get p 1)) " " (num->str (list-get p 2)) "\n" (list-get p 0)))))
   (define do-pull (lambda (w)
     (if (< (length w) 2) (err-reply "pull wants <after>")
       (if (= (field-after-ok? (list-get w 1)) 0) (err-reply "unknown cursor")
