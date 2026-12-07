@@ -10,7 +10,17 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## v0.1.22 — unreleased
+## v0.1.23 — unreleased
+
+- **A peer through a gate makes its own key** (0307; ilse). peer-package.wisp, given a `tls:` remote,
+  creates the key the gate challenges if it doesn't exist yet (the key handler never replaces one),
+  logs `field-peer: key <name> public <hex>` and keeps `<name> <hex>` in `<dir>/peer.pub`, so its
+  public half can go onto the remote's gate-keys through field-trust (colin approves) without anyone
+  reading the key directory. server2's peer had no key, so it could never answer the gate.
+  tests/test-peer-package checks that the key is made once, kept across a restart, and its public
+  half written.
+
+## v0.1.22 — 2026-12-06
 
 - **The node and the peer keep their files in a directory their host names** (0307; ilse). node.wisp
   and peer-package.wisp take a required `arg dir <dir>` (paths.wisp's field-dir-set!, set before any
@@ -22,7 +32,7 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
   passes `@DIR@` = var/lib/host/field-node (the peer: field-peer). tests/test-package checks the
   store lands in its dir and nowhere else; tests/test-peer-package passes `arg dir field`.
 
-## v0.1.21 — unreleased
+## v0.1.21 — 2026-12-06
 
 - **The node and its peer are released as packages** (0307; ilse). `nix build .#packages` bundles
   field-node.wasm and field-peer.wasm with theater-repl v0.1.66's `bundle --manifest` (the release

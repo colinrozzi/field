@@ -92,4 +92,19 @@ check("its cursors are in its own filesystem", os.path.exists(f"{T}/root/peer/fi
       sorted(os.listdir(f"{T}/root/peer/field/peers")) if os.path.isdir(f"{T}/root/peer/field/peers") else "no peers dir")
 sys.exit(1 if bad else 0)
 PY
-[ $? = 0 ] && echo "test-peer-package: ok" || { echo "test-peer-package: FAILED"; tail -3 "$T/daemon.log"; exit 1; }
+r=$?
+# a peer through a gate (a tls: remote, here one that never answers) makes its key on first start,
+# logs it and keeps its public half in <dir>/peer.pub; started again, it keeps the same key
+mkdir -p "$T/root/peer2"
+sed -e "s|path = \"$T/root/peer\"|path = \"$T/root/peer2\"|" -e 's|keys = \[\]|keys = ["pk"]|' \
+    -e "s|arg remote 127.0.0.1:$NA|arg remote tls:gate:127.0.0.1:1:pk|" "$T/peer.toml" > "$T/peer2.toml"
+gatekey() {
+  "$TR" -p "$P" eval "$B" "(spawn-actor \"$T/peer2.toml\")" > "$T/spawn2"
+  for i in $(seq 1 40); do [ -s "$T/root/peer2/field/peer.pub" ] && break; sleep 0.25; done
+  cat "$T/root/peer2/field/peer.pub" 2>/dev/null
+  "$TR" -p "$P" eval "$B" "(stop-actor \"$(grep -o '"[0-9a-f-]\{36\}"' "$T/spawn2" | tr -d '"')\")" >/dev/null 2>&1; }
+first=$(gatekey); rm -f "$T/root/peer2/field/peer.pub"; second=$(gatekey)
+if echo "$first" | grep -qx 'pk [0-9a-f]\{64\}' && [ -f "$T/keys/pk.key" ] && [ "$first" = "$second" ]; then
+  echo "ok   a gate peer makes its key once, and keeps its public half in peer.pub"
+else echo "FAIL a gate peer makes its key once, and keeps its public half in peer.pub  (first: $first; second: $second; $(ls "$T/keys"))"; r=1; fi
+[ $r = 0 ] && echo "test-peer-package: ok" || { echo "test-peer-package: FAILED"; tail -3 "$T/daemon.log"; exit 1; }
