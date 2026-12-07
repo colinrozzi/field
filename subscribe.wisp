@@ -85,8 +85,12 @@
     (if (string=? a "-") 1
       (if (or (not (= (string-len a) 64)) (= (hex? a 0) 0)) 0
         (match (fs-read-text (fpath (string-append "events/" (substring a 0 2) "/" (substring a 2 64))))
-          ; a seen event's scope is its store's: <dir>/seen/<store> (store.wisp), field/ only by default
-          ((ok t) (has-sub t (string-append "\nscope " (fpath "seen/")) 0))
+          ; a seen event's scope is field/seen/<store> (store.wisp); one written before v0.1.30 has
+          ; <dir>/seen/<store>, and stays a valid cursor (server2 holds thousands)
+          ((ok t) (let (me (match (fs-read-text (fpath "node")) ((ok n) n) ((err e) "")))
+                    (if (string=? me "") 0
+                      (if (= (has-sub t (string-append "\nscope field/seen/" me "\n") 0) 1) 1
+                        (has-sub t (string-append "\nscope " (fpath "seen/") me "\n") 0)))))
           ((err e) 0))))))
   ; the same check for pull, after and follow (server.wisp, 0293)
   (define field-after-ok? (lambda (a) (after-ok? a)))

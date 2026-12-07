@@ -206,7 +206,9 @@
      (let (indexed (sx-caught-up head))
       (let (body (cat (map seen-line ids)))
         (let (author (author-of store))
-          (let (scope (string-append (fpath "seen/") store))
+          ; field/seen/<store> wherever the store keeps its files: a scope names the store, never a
+          ; path (until v0.1.30 it was (fpath "seen/"), so under arg dir a filesystem path; ticket d4dd917a)
+          (let (scope (string-append "field/seen/" store))
             (let (time (u64->string (now)))
               (let (parents (if (string=? head "") (list) (list head)))
                 (let (text (encode author scope "field.seen" time parents (list) body))

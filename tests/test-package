@@ -76,6 +76,22 @@ try: buf += s.recv(65536)
 except Exception: pass
 check("and a live one", b.encode() in buf)
 T = sys.argv[5]
+# a seen event names its store, never the directory (ticket d4dd917a): scope field/seen/t, under
+# arg dir store; and a cursor at a seen event written before, scoped store/seen/t, is still accepted
+time.sleep(1.5)
+seen = [open(os.path.join(dp, f)).read() for dp, _, fs in os.walk(f"{T}/root/store/events") for f in fs]
+seen = [t for t in seen if "\nkind field.seen\n" in t]
+check("its seen events are scoped field/seen/t", seen and all("\nscope field/seen/t\n" in t for t in seen),
+      [l for t in seen[:2] for l in t.splitlines() if l.startswith("scope ")])
+old = "ab" + "c" * 62
+os.makedirs(f"{T}/root/store/events/ab", exist_ok=True)
+open(f"{T}/root/store/events/ab/{old[2:]}", "w").write("sig x\nfield 1\nauthor a\nscope store/seen/t\nkind field.seen\n")
+r = req(f"pull {old}\n".encode())
+check("a cursor at an old path-scoped seen event is still accepted", r.startswith(b"ok "), r[:80])
+other = "ab" + "d" * 62
+open(f"{T}/root/store/events/ab/{other[2:]}", "w").write("sig x\nfield 1\nauthor a\nscope field/seen/other\nkind field.seen\n")
+r = req(f"pull {other}\n".encode())
+check("another store's seen event is no cursor here", r.startswith(b"err "), r[:80])
 check("the store is in its arg dir, under the restrict (store/events), and nowhere else",
       os.path.isdir(f"{T}/root/store/events") and not os.path.exists(f"{T}/root/field"), sorted(os.listdir(f"{T}/root")))
 sys.exit(1 if bad else 0)

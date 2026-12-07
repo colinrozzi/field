@@ -12,12 +12,23 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
 ## unreleased
 
+- **A seen event's scope names its store, not its directory** (ticket d4dd917a; ilse). store.wisp
+  scopes seen events `field/seen/<store>` wherever the store keeps its files. Since 0268 the scope
+  was `(fpath "seen/")` + store: `field/seen/<store>` with the default directory, but a filesystem
+  path under arg dir (server2, 12-07: `var/lib/host/field-node/seen/server2-node` on 12,160 events).
+  subscribe.wisp's cursor check takes this store's own seen events in either form (a whole scope
+  line, `field/seen/<this store>` or `<dir>/seen/<this store>`), since the old ones stay valid
+  cursors. tests/test-package checks the new scope, an old-form cursor accepted, and another store's
+  seen event refused as a cursor.
+
+## v0.1.30 — 2026-12-07
+
 - **A silent followed stream is dropped after 35 s, not 90** (ilse; tova). Forwarders send "at"
   every 15 s, so 35 s is two missed keepalives and some margin. server2's in-stream is cut about
   every 3 minutes and the cut reaches its peer as silence, so at 90 s each cut cost about 2.5
   minutes; now about one. tests/test-peer-silent runs in about a minute.
 
-## v0.1.29 — unreleased
+## v0.1.29 — 2026-12-07
 
 - **A followed stream that goes silent is dropped and subscribed again** (ilse). peer.wisp records
   when each followed stream last delivered a frame, and the minute tick closes one silent for 90 s
@@ -43,7 +54,7 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
   bundles it against the template and checks that a listed key gets through and pulls, an
   unlisted one is refused, the gate made its key, and it wrote only under `<dir>/gate`.
 
-## v0.1.27 — unreleased
+## v0.1.27 — 2026-12-07
 
 - **The gate's sends have a deadline** (ilse; ticket 4f752f4a). gate-serve sets a 5 s write timeout,
   so a send to a client that stops reading fails and relay closes that pair, not the gate. The gate
@@ -55,7 +66,7 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
   before). Each stall still costs up to 5 s in the shared handler; a relay per client pair is the
   longer fix (lux).
 
-## v0.1.26 — unreleased
+## v0.1.26 — 2026-12-06
 
 - **A peer settles its blobs carefully** (0316; ilse). Only a clear "0" from the local store's
   has-blob means copy: an error or no answer leaves the blob pending for a later pass. At most 4
