@@ -10,6 +10,17 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.26 — unreleased
+
+- **A peer settles its blobs carefully** (0316; ilse). Only a clear "0" from the local store's
+  has-blob means copy: an error or no answer leaves the blob pending for a later pass. At most 4
+  pending blobs are tried a pass, the rest kept as they are. A blob's reply is gathered in chunks
+  joined once (not re-copied at every 64 KB), and put-blob sends its head and body as two writes.
+  On 12-06 server3's node was failing its requests, so the desktop's push read every has-blob
+  failure as "missing" and fetched and pushed 28 blobs server3 already held, on every tick, until
+  a ~276 KB one ran the peer out of memory. tests/test-peer-blobs (two fake nodes, ten blobs, one
+  of 300 KB): on v0.1.25 an erroring has-blob fetches all ten in one pass.
+
 ## v0.1.25 — unreleased
 
 - **A retry pass asks a bounded batch** (0315; ilse). peer.wisp's retry-refused asks at most 20 due

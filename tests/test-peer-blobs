@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# tests/test-peer-blobs — a peer settles its pending blobs carefully (0316; 12-06: the desktop's push
+# listed 28 blobs server3 already held, server3's node was failing its requests, and each follow tick
+# fetched and pushed them again until a ~276 KB one ran the peer out of memory). Two fake nodes: a
+# remote that holds ten blobs (one of 300 KB) and a local store whose has-blob the test sets:
+#   - has-blob answering an error: nothing is fetched, all ten stay pending
+#   - has-blob "0": at most 4 a pass are fetched and put, each whole and named by its sha256, the
+#     300 KB one too: 6 left, then 2, then none
+#   - has-blob "1": a pending blob the store holds is dropped without being fetched
+#   tests/test-peer-blobs   (THEATER_REPL: a theater-repl with relative requires)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free); NR=$(free); NL=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; kill $FAKE 2>/dev/null; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/keys" "$T/blobs"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+# the blobs, as text (the line protocol carries bytes; printable keeps the fakes simple)
+python3 -I - "$T" <<'PY'
+import hashlib, random, sys
+T = sys.argv[1]; random.seed(316)
+for i in range(10):
+    n = 300000 if i == 3 else 20000
+    b = "".join(random.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(n)).encode()
+    open(f"{T}/blobs/{hashlib.sha256(b).hexdigest()}", "wb").write(b)
+PY
+echo err > "$T/has"; : > "$T/fetched"; : > "$T/put"
+python3 -I - "$NR" "$NL" "$T" <<'PY' &
+import hashlib, os, socket, sys, threading
+nr, nl, T = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+def reply(c, head, body): c.sendall(f"{head} {len(body)}\n".encode() + body)
+def note(f, h):
+    with open(f"{T}/{f}", "a") as a: a.write(h + "\n")
+def remote(c, f, w):
+    if w[0] == b"pull": reply(c, "ok", b"- 0\n")
+    elif w[0] == b"blob":
+        h = w[1].decode(); note("fetched", h); reply(c, "ok", open(f"{T}/blobs/{h}", "rb").read())
+    else: reply(c, "err", b"not here")
+def local(c, f, w):
+    if w[0] == b"has-blob":
+        m = open(f"{T}/has").read().strip()
+        if m == "err": reply(c, "err", b"the node gave no answer")
+        else: reply(c, "ok", m.encode())
+    elif w[0] == b"put-blob":
+        b = f.read(int(w[2])); h = hashlib.sha256(b).hexdigest()
+        note("put", h if h == w[1].decode() else "BAD " + h); reply(c, "ok", w[1])
+    else: reply(c, "err", b"not here")
+def serve(c, fn):
+    f = c.makefile("rb")
+    try:
+        while True:
+            line = f.readline()
+            if not line: return
+            w = line.split()
+            if w: fn(c, f, w)
+    except Exception: pass
+    finally: c.close()
+def listen(port, fn):
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", port)); s.listen(8)
+    while True:
+        c, _ = s.accept(); threading.Thread(target=serve, args=(c, fn), daemon=True).start()
+threading.Thread(target=listen, args=(nr, remote), daemon=True).start()
+listen(nl, local)
+PY
+FAKE=$!
+for i in $(seq 1 40); do ss -ltn | grep -q ":$NL " && ss -ltn | grep -q ":$NR " && break; sleep 0.25; done
+p=$("$TR" -p "$P" new peer)
+"$TR" -p "$P" eval "$p" - >/dev/null 2>&1 <<W
+(require paths "vendor/field/paths.wisp")
+(field-dir-set! "p")
+(require peer "vendor/field/peer.wisp")
+(fs-mkdir "p") (fs-mkdir "p/peers")
+W
+python3 -I - "$TR" "$P" "$p" "$NR" "$NL" "$T" <<'PY'
+import os, subprocess, sys
+tr, port, peer, nr, nl, T = sys.argv[1:]
+bad = []
+def check(name, cond, info=""):
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"  ({info})"))
+    if not cond: bad.append(name)
+def read(p):
+    try: return open(p).read()
+    except OSError: return ""
+blobs = sorted(os.listdir(f"{T}/blobs"))
+pend = f"{T}/root/p/peers/rl.blobs"
+open(pend, "w").write("".join(h + "\n" for h in blobs))
+pull = lambda: subprocess.run([tr, "-p", port, "eval", peer, f'(peer-pull "rl" "127.0.0.1:{nr}" "127.0.0.1:{nl}" (list))'], capture_output=True, text=True).stdout.strip()
+pending = lambda: read(pend).split()
+fetched = lambda: read(f"{T}/fetched").split()
+r = pull()
+check("has-blob answering an error: nothing fetched, all 10 pending", fetched() == [] and pending() == blobs, f"{r}; fetched {len(fetched())}; pending {len(pending())}")
+open(f"{T}/has", "w").write("0")
+for n, left in ((1, 6), (2, 2), (3, 0)):
+    r = pull()
+    check(f"has-blob 0, pass {n}: at most 4 fetched and put, {left} left", pending() == blobs[10 - left:] and len(fetched()) == 10 - left, f"{r}; pending {len(pending())}; fetched {len(fetched())}")
+puts = read(f"{T}/put").split("\n")
+check("every put is whole and named by its sha256, the 300 KB one too", sorted(l for l in puts if l) == blobs, [l for l in puts if l.startswith("BAD")][:2])
+open(pend, "w").write("".join(h + "\n" for h in blobs[:3])); open(f"{T}/has", "w").write("1")
+r = pull()
+check("has-blob 1: held blobs are dropped without being fetched", pending() == [] and len(fetched()) == 10, f"{r}; pending {len(pending())}; fetched {len(fetched())}")
+sys.exit(1 if bad else 0)
+PY
+[ $? = 0 ] && echo "test-peer-blobs: ok" || { echo "test-peer-blobs: FAILED"; exit 1; }
