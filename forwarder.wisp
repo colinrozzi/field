@@ -111,8 +111,14 @@
                           (if (not (string=? a "")) (finish a)
                             (begin
                               (vector-set! S 4 cursor)
-                              (if (and (string=? more "1") (< pages 1000)) (pump-pages (+ pages 1)) "idle")))))))))))))))))
+                              ; at most PAGES pages a call, then the rest on the next tick (0313):
+                              ; a long catch-up in one call ran past the step limit, which aborts
+                              ; the call and left the state at 2 (12-06, the desktop's push)
+                              (if (string=? more "1")
+                                (if (< (+ pages 1) PAGES) (pump-pages (+ pages 1)) (begin (set-interval "more" 20) "more"))
+                                "idle")))))))))))))))))
 (define not (lambda (b) (if b 0 1)))
+(define PAGES 4)   ; pages of up to 50 events a call: a few hundred thousand steps at most
 ; wakes that come while a pump runs are queued behind it; each then finds little or nothing
 (define pump (lambda ()
   (if (not (= (vector-ref S 6) 1)) "busy"
@@ -146,11 +152,16 @@
 ; every KEEP-MS, the last `at` again: a subscriber that has gone is found by the write failing,
 ; even when nothing is admitted (on-close doesn't come for a transferred connection, 12-03)
 (define KEEP-MS 15000)
+; A call runs alone, so a keep that finds the state at 2 (pumping) means a pump was cut short (the
+; step limit aborts a call where it stands): back to 1, and pump on from the cursor it reached
 (define keep (lambda ()
+  (if (= (vector-ref S 6) 2) (begin (vector-set! S 6 1) (pump) "recovered")
   (if (not (= (vector-ref S 6) 1)) "busy"
     (let (a (write (string-append "at " (if (string=? (vector-ref S 4) "") "-" (vector-ref S 4)) "\n")))
-      (if (string=? a "") "kept" (finish a))))))
-(define on-tick (lambda (name) (if (string=? name "keep") (keep) "other")))
+      (if (string=? a "") "kept" (finish a)))))))
+(define on-tick (lambda (name)
+  (if (string=? name "keep") (keep)
+    (if (string=? name "more") (begin (clear-interval "more") (pump)) "other"))))
 (define on-connection (lambda (cid) (begin (vector-set! S 0 cid) "connection")))
 (define on-message (lambda (e)
   (let (m (bytes->string (car e)))

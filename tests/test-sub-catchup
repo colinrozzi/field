@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# tests/test-sub-catchup — a subscription from the start catches up a long backlog (0313): 1,800
+# events, 36 pages of 50, more than one call of the forwarder can pump within the step limit (on
+# 12-06 the desktop's push forwarder died at about 32 pages, left 'pumping', and never sent again).
+#   - a sub from "-" gets every one of them, then a live event, on the same stream
+#   tests/test-sub-catchup   (THEATER_REPL: v0.1.53+)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free); N=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+s=$("$TR" -p "$P" new node)
+FIELD_SERVE=door "$H/tests/node-start" t "$N" "$T/root" | "$TR" -p "$P" eval "$s" - >/dev/null 2>&1
+for i in $(seq 1 40); do ss -ltn | grep -q ":$N " && break; sleep 0.25; done
+K=$("$TR" -p "$P" new keys)
+python3 -I - "$TR" "$P" "$K" "$N" <<'PY'
+import hashlib, socket, subprocess, sys, time
+tr, port, keys, n = sys.argv[1:]
+COUNT = 1800
+def ev(form):
+    r = subprocess.run([tr, "-p", port, "eval", keys, "-"], input=form, capture_output=True, text=True)
+    if not r.stdout.strip(): print("eval said:", r.stderr.strip()[:300], file=sys.stderr)
+    return r.stdout.strip()
+W = ev('(match (key-new "w") ((ok p) p) ((err e) e))').strip('"')
+t0 = int(time.time() * 1000)
+texts = [f"field 1\nauthor {W}\nscope x/n\nkind x.note\ntime {t0 + i}\nbody {len(str(i))}\n{i}" for i in range(COUNT)]
+ids = [hashlib.sha256(t.encode()).hexdigest() for t in texts]
+# the signatures, 20 an eval (an eval's source has an input limit), as a printed list of 128-hex strings
+import re
+sigs = []
+for k in range(0, COUNT, 20):
+    form = "(list " + " ".join('(match (sign "w" "%s") ((ok v) v) ((err e) "x"))' % i for i in ids[k:k + 20]) + ")"
+    sigs += re.findall(r"[0-9a-f]{128}", ev(form))
+assert len(sigs) == COUNT, f"{len(sigs)} signatures"
+c = socket.create_connection(("127.0.0.1", int(n)), timeout=30); f = c.makefile("rb")
+def reply():
+    h = f.readline().split(); body = f.read(int(h[1])) if len(h) == 2 else b""; return h, body
+for t, sg in zip(texts, sigs):
+    c.sendall(f"admit {sg} {len(t)}\n".encode() + t.encode())
+    h, _ = reply(); assert h and h[0] == b"ok", h
+c.close()
+bad = []
+def check(name, cond, info=""):
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"  ({info})"))
+    if not cond: bad.append(name)
+s = socket.create_connection(("127.0.0.1", int(n)), timeout=10); s.sendall(b"sub - -\n")
+buf = b""; got = set(); end = time.time() + 120; s.settimeout(1)
+want = set(ids)
+while time.time() < end and not want <= got:
+    try:
+        d = s.recv(1 << 20)
+        if not d: break
+        buf += d
+    except socket.timeout: continue
+    while True:   # frames: "ok 0", "at <cursor>", "ev <id> <scope> <kind> <len>\n<file>"
+        j = buf.find(b"\n")
+        if j < 0: break
+        w = buf[:j].split()
+        if len(w) == 5 and w[0] == b"ev":
+            k = int(w[4])
+            if len(buf) < j + 1 + k: break
+            got.add(w[1].decode()); buf = buf[j + 1 + k:]
+        else:
+            buf = buf[j + 1:]
+check(f"a sub from the start gets all {COUNT} events (36 pages)", want <= got, f"{len(want & got)} of {COUNT}")
+# the stream is still live after the catch-up
+t = f"field 1\nauthor {W}\nscope x/live\nkind x.note\ntime {int(time.time() * 1000)}\nbody 4\nlive"
+eid = hashlib.sha256(t.encode()).hexdigest(); sg = ev(f'(match (sign "w" "{eid}") ((ok v) v) ((err e) e))').strip('"')
+a = socket.create_connection(("127.0.0.1", int(n)), timeout=10); a.sendall(f"admit {sg} {len(t)}\n".encode() + t.encode()); a.recv(100); a.close()
+end = time.time() + 30
+while time.time() < end and eid.encode() not in buf:
+    try: buf += s.recv(1 << 20)
+    except socket.timeout: pass
+check("and then a live event on the same stream", eid.encode() in buf)
+sys.exit(1 if bad else 0)
+PY
+[ $? = 0 ] && echo "test-sub-catchup: ok" || { echo "test-sub-catchup: FAILED"; exit 1; }
