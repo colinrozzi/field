@@ -160,13 +160,15 @@ check "under lifecycle monitor = false the node says its door failed to start, f
   "$(case "$said" in *"lifecycle monitor = true"*) echo 1;; esac)" "${said:-nothing said}"
 check "and nothing listens on its address" "$(ss -ltn | grep -q ":$NL " || echo 1)"
 # the node stopped (as a service restart stops it): its door and forwarders end, the address frees
-count() { "$TR" -p "$P" list | grep -c " $1 "; }
+# By its spawner, the boot session: `theater-repl stop` stops sessions only, and `list` shows no
+# spawned actor, so the door's end is seen at its address: nothing listens, nothing answers
 G=$(grep -o '"[0-9a-f-]\{36\}"' "$T/spawn-good" | tr -d '"')
-doors=$(count field-door)
-"$TR" -p "$P" stop "$G" >/dev/null 2>&1
-for i in $(seq 1 40); do [ "$(count field-door)" -lt "$doors" ] && ! ss -ltn | grep -q ":$NC " && break; sleep 0.25; done
+up=$(ss -ltn | grep -q ":$NC " && echo 1)
+"$TR" -p "$P" eval "$B" "(stop-actor \"$G\")" >/dev/null 2>&1
+for i in $(seq 1 40); do ss -ltn | grep -q ":$NC " || break; sleep 0.25; done
 check "the node stopped, its door ends and the address is free" \
-  "$([ "$(count field-door)" -lt "$doors" ] && ! ss -ltn | grep -q ":$NC " && echo 1)" "$doors -> $(count field-door) doors"
+  "$([ -n "$G" ] && [ "$up" = 1 ] && ! ss -ltn | grep -q ":$NC " && ! (exec 3<>"/dev/tcp/127.0.0.1/$NC") 2>/dev/null && echo 1)" \
+  "node ${G:-none}, door was up: ${up:-no}, now: $(ss -ltn | grep ":$NC " | head -1)"
 node good "$NC" '["children"]'
 r=$(python3 -c "
 import socket
