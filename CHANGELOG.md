@@ -10,6 +10,18 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.25 — unreleased
+
+- **The way to the node failing is never a verdict on an event** (0314; ilse). peer.wisp treats a
+  door's "the node is unreachable" and "the node gave no answer" as transport, like no reply or a
+  short one: the pass stops where it is, nothing is recorded, and the next tick asks again. Only a
+  node's own refusal can turn final. A retry the transport cuts short leaves its line unchanged
+  (no try counted, never final), and a line recorded final for one of these reasons before this is
+  asked again. On 12-05 server3's node was down behind its door, so the desktop's push recorded 53
+  "unreachable" refusals as final, and about 550 children then refused "missing parent".
+  tests/test-peer-transient (a fake node that answers as a door with its node down, then comes up)
+  fails four ways on v0.1.24.
+
 ## v0.1.23 — unreleased
 
 - **A peer through a gate makes its own key** (0307; ilse). peer-package.wisp, given a `tls:` remote,
