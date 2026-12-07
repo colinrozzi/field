@@ -84,13 +84,17 @@
     (if (= i (string-len s)) acc
       (digits-from s (+ i 1) (+ (* acc 10) (- (s32 (string-ref s i)) 48))))))
 
+  ; until buf holds need bytes: the chunks gathered in a list and joined once, not appended one by
+  ; one (a 276 KB blob copied its growing buffer at every 64 KB chunk, 12-06, 0316)
   (define recv-until (lambda (conn buf need tries)
-    (if (>= (string-len buf) need) buf
-      (if (= tries 0) buf
-        (match (tcp-receive conn 65536)
-          ((ok bs) (if (= (length bs) 0) buf
-                     (recv-until conn (string-append buf (bytes->string bs)) need (- tries 1))))
-          ((err e) buf))))))
+    (if (>= (string-len buf) need) buf (recv-parts conn (list buf) (string-len buf) need tries))))
+  (define recv-parts (lambda (conn parts have need tries)
+    (if (or (>= have need) (= tries 0)) (join-all parts)
+      (match (tcp-receive conn 65536)
+        ((ok bs) (if (= (length bs) 0) (join-all parts)
+                   (let (c (bytes->string bs))
+                     (recv-parts conn (list-push parts c) (+ have (string-len c)) need (- tries 1)))))
+        ((err e) (join-all parts))))))
 
   ; the reply's header: read until there is a newline
   (define recv-line (lambda (conn buf tries)
@@ -103,9 +107,12 @@
 
   ; send one request on an open connection -> (list leftover-ok? payload):
   ; (list 1 payload) for ok, (list 0 reason) otherwise
-  (define peer-request (lambda (conn text)
+  (define peer-request (lambda (conn text) (peer-request-parts conn text "")))
+  ; the same, the request sent as a head and a body, so a large body isn't copied into one string
+  (define peer-request-parts (lambda (conn head-text body)
     (begin
-      (tcp-send conn text)
+      (tcp-send conn head-text)
+      (if (string=? body "") 0 (tcp-send conn body))
       (let (buf (recv-line conn "" 64))
         (let (j (find-byte buf b-nl 0))
           (if (< j 0) (list 0 "no reply")
@@ -212,25 +219,34 @@
   (define blobs-why-path (lambda (name) (string-append (fpath "peers/") name ".blobs-why")))
   ; copy one blob from remote to local unless local has it -> "" when local
   ; has it after, else which step failed and why
+  ; Only a clear "0" from the local store means copy: an error or no answer (on 12-06 server3's
+  ; node was failing its requests) leaves the blob pending for a later pass, rather than fetching
+  ; and pushing a blob the far end may well hold (0316).
   (define fetch-blob (lambda (remote local h)
     (let (have (peer-request local (string-append "has-blob " h "\n")))
       (if (and (= (list-get have 0) 1) (string=? (list-get have 1) "1")) ""
+       (if (not (and (= (list-get have 0) 1) (string=? (list-get have 1) "0")))
+        (string-append "has-blob: " (list-get have 1))
         (let (r (peer-request remote (string-append "blob " h "\n")))
           (if (= (list-get r 0) 0) (string-append "blob: " (list-get r 1))
             (let (b (list-get r 1))
               (if (string=? (sha256 b) h)
-                (let (p (peer-request local (string-append "put-blob " h " " (num->str (string-len b)) "\n" b)))
+                (let (p (peer-request-parts local (string-append "put-blob " h " " (num->str (string-len b)) "\n") b))
                   (if (and (= (list-get p 0) 1) (string=? (list-get p 1) h)) "" (string-append "put-blob: " (list-get p 1))))
-                "blob: its sha256 isn't its name"))))))))
+                "blob: its sha256 isn't its name")))))))))
   ; copy each of hs; -> the ones still missing, the newest failure written down
-  (define fetch-blobs (lambda (name remote local hs out)
+  ; At most BLOBS-PER-PASS are tried a pass, in order; the rest stay pending, untouched (0316)
+  (define BLOBS-PER-PASS 4)
+  (define fetch-blobs (lambda (name remote local hs out) (fetch-some name remote local hs BLOBS-PER-PASS out)))
+  (define fetch-some (lambda (name remote local hs n out)
     (if (null? hs) out
+     (if (= n 0) (fetch-some name remote local (cdr hs) 0 (list-push out (car hs)))
       (let (why (fetch-blob remote local (car hs)))
         (begin
           (if (string=? why "") 0
             (fs-write (blobs-why-path name) (string-append (u64->string (now)) " " (car hs) " "
                                                      (if (< 200 (string-len why)) (substring why 0 200) why) "\n")))
-          (fetch-blobs name remote local (cdr hs) (if (string=? why "") out (list-push out (car hs)))))))))
+          (fetch-some name remote local (cdr hs) (- n 1) (if (string=? why "") out (list-push out (car hs))))))))))
   (define push-all (lambda (xs ys) (if (null? ys) xs (push-all (list-push xs (car ys)) (cdr ys)))))
   (define join-lines (lambda (xs acc) (if (null? xs) acc (join-lines (cdr xs) (string-append acc (car xs) "\n")))))
   ; whether a direction should retry its pending blobs soon -> 1 or 0: yes while
@@ -253,7 +269,8 @@
     (let (pend (split-from (match (fs-read-text (blobs-path name)) ((ok t) t) ((err e) "")) b-nl 0 (list)))
       (let (all (push-all pend hs))
         (if (null? all) "none"
-          (fs-write (blobs-path name) (join-lines (fetch-blobs name remote local all (list)) "")))))))
+          (fs-write (blobs-path name) (join-all (map-nl (fetch-blobs name remote local all (list)) (list)))))))))
+  (define map-nl (lambda (xs acc) (if (null? xs) acc (map-nl (cdr xs) (list-push acc (string-append (car xs) "\n"))))))
 
   ; ── refusals ──────────────────────────────────────────────────────────
   (define refused-path (lambda (name) (string-append (fpath "peers/") name ".refused")))
