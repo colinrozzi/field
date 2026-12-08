@@ -17,19 +17,25 @@
         sha256 = "b725f915622b1f43b6fc218433df3f61e6ea877dcc1e1b011ea5997c1e28ee4e";
       };
       # NAME.wasm: its start file and the modules it loads (as field/<file>.wisp inside the package),
-      # bundled against package/NAME.toml
-      bundle = name: files: pkgs.runCommand "${name}-wasm" { nativeBuildInputs = [ pkgs.binaryen ]; } ''
+      # bundled against package/NAME.toml. compile: modules compiled to packages and composed in
+      # (compiled Wisp; wisp docs/changes/WISP-COMPILER.md), each "file=host interfaces it may
+      # import"; a module it embeds and other files require (paths) is shared, one copy
+      bundle = name: files: compile: pkgs.runCommand "${name}-wasm" { nativeBuildInputs = [ pkgs.binaryen ]; } ''
         export HOME=$TMPDIR
         cp ${bundler} $TMPDIR/theater-repl; chmod +x $TMPDIR/theater-repl
         mkdir -p src/field $out
         ${lib.concatMapStrings (f: "cp ${./. + "/${f}.wisp"} src/field/${f}.wisp\n") files}
-        $TMPDIR/theater-repl bundle --manifest ${./package + "/${name}.toml"} $TMPDIR/${name} src \
+        $TMPDIR/theater-repl bundle --manifest ${./package + "/${name}.toml"} \
+          ${lib.concatMapStrings (c: "--compile field/${c} ") compile}$TMPDIR/${name} src \
           ${lib.concatMapStringsSep " " (f: "field/${f}.wisp") files}
         cp $TMPDIR/${name}.wasm $out/${name}.wasm
       '';
-      node = bundle "field-node" [ "node" "server" "store" "subscribe" "door" "forwarder" "paths" "idmodel" "eventmodel" ];
-      peer = bundle "field-peer" [ "peer-package" "peer" "paths" ];
-      gate = bundle "field-gate" [ "gate-package" "gate" "paths" ];
+      # the node's store compiled (0331: admit 59.9 -> 31.4 ms, pull 322 -> 104 ms; eventmodel and
+      # idmodel are compiled in with it, paths is shared), with the host interfaces it calls
+      node = bundle "field-node" [ "node" "server" "store" "subscribe" "door" "forwarder" "paths" "idmodel" "eventmodel" ]
+        [ "store.wisp=theater:simple/filesystem,theater:simple/keys,theater:simple/message-server-host,theater:simple/timer" ];
+      peer = bundle "field-peer" [ "peer-package" "peer" "paths" ] [ ];
+      gate = bundle "field-gate" [ "gate-package" "gate" "paths" ] [ ];
       # what a host installs, and what a release publishes: both packages, their sha256s, and the
       # manifest templates they were bundled against
       packages = pkgs.runCommand "field-packages" { } ''
