@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# tests/compiled-actor OUT MANIFEST SOURCES — run field's tests on a compiled actor (0331; lux's
+# gate for a node admitting with compiled code). Builds a session actor with store compiled as
+# the flake compiles field-node.wasm's (eventmodel and idmodel inside it, paths shared), from
+# MANIFEST and SOURCES (wisp/actor/manifest.toml and sources.json of the release THEATER_REPL
+# is), into OUT/actor, and writes OUT/theater-repl: THEATER_REPL whose `serve` starts sessions
+# from that actor. A test's `(require store ...)` then binds to the package.
+#   THEATER_REPL=$(tests/compiled-actor OUT M S)/theater-repl tests/test-node
+# The node package itself can't host sessions (it exports no evaluate); test-package runs on it.
+set -eu
+H=$(cd "$(dirname "$0")/.." && pwd); TR=$(command -v "${THEATER_REPL:-theater-repl}")
+OUT=$(mkdir -p "$1" && cd "$1" && pwd); M=$2; S=$3
+# under vendor/field, where the tests' sessions require it from (a bundled actor resolves a
+# require among the sources built into it)
+mkdir -p "$OUT/actor" "$OUT/src/vendor/field"
+cp "$H"/*.wisp "$OUT/src/vendor/field/"
+"$TR" bundle --compile vendor/field/store.wisp=theater:simple/filesystem,theater:simple/keys,theater:simple/message-server-host,theater:simple/timer \
+  "$OUT/actor/actor" "$OUT/src" $(cd "$OUT/src" && ls vendor/field/*.wisp) >/dev/null
+sed "s|^package = \"./actor.wasm\"|package = \"$OUT/actor/actor.wasm\"|" "$M" > "$OUT/actor/manifest.toml"
+grep -q "^package = \"$OUT/actor/actor.wasm\"" "$OUT/actor/manifest.toml" || { echo "compiled-actor: $M names no ./actor.wasm" >&2; exit 1; }
+cp "$S" "$OUT/actor/sources.json"
+cat > "$OUT/theater-repl" <<W
+#!/usr/bin/env bash
+for a in "\$@"; do [ "\$a" = serve ] && exec "$TR" "\$@" --actor-dir "$OUT/actor"; done
+exec "$TR" "\$@"
+W
+chmod +x "$OUT/theater-repl"
+echo "$OUT"
