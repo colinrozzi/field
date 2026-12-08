@@ -26,7 +26,10 @@ mkdir -p "$T/root" "$T/keys"
 if [ -z "$PKG" ]; then
   FILES="node server store subscribe door forwarder paths idmodel eventmodel"
   mkdir -p "$T/pkg/field"; for f in $FILES; do cp "$H/$f.wisp" "$T/pkg/field/"; done
-  "$TR" bundle --manifest "$H/package/field-node.toml" "$T/field-node" "$T/pkg" $(for f in $FILES; do printf 'field/%s.wisp ' "$f"; done) >/dev/null \
+  # as the flake builds it (0331): store compiled, with the host interfaces it calls
+  "$TR" bundle --manifest "$H/package/field-node.toml" \
+    --compile field/store.wisp=theater:simple/filesystem,theater:simple/keys,theater:simple/message-server-host,theater:simple/timer \
+    "$T/field-node" "$T/pkg" $(for f in $FILES; do printf 'field/%s.wisp ' "$f"; done) >/dev/null \
     || { echo "test-package: FAILED (bundle)"; exit 1; }
   PKG="$T/field-node.wasm"
 fi

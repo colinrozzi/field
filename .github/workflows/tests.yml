@@ -9,11 +9,15 @@ on:
 permissions:
   contents: read
 env:
-  # the theater-repl these tests run on: a release with relative requires (wisp #157) and [tcp.client_tls] ca_cert (#161, for test-gate) and set-active "active-tls" (v0.1.52, for the gate) and start args (v0.1.56) bundle (v0.1.58, tests/test-package builds the node's package) and the key handler (v0.1.65+, package mode), checked
+  # the theater-repl these tests run on: a release with relative requires (wisp #157) and [tcp.client_tls] ca_cert (#161, for test-gate) and set-active "active-tls" (v0.1.52, for the gate) and start args (v0.1.56) bundle (v0.1.58, tests/test-package builds the node's package) and the key handler (v0.1.65+, package mode) and compiled Wisp with shared state (v0.1.84, test-package compiles store), checked
   # by size and sha256 before it runs, not by its tag alone (lux; tags can move)
-  THEATER_REPL_VERSION: v0.1.68
-  THEATER_REPL_SHA256: b725f915622b1f43b6fc218433df3f61e6ea877dcc1e1b011ea5997c1e28ee4e
-  THEATER_REPL_SIZE: "39673368"
+  THEATER_REPL_VERSION: v0.1.84
+  THEATER_REPL_SHA256: 9782e96cce41c6eda2a7724a004ae4ad92db0cc301cd1d593bd9393a2d6d3710
+  THEATER_REPL_SIZE: "39530008"
+  # that release's actor manifest and source bundle (wisp/actor/ at the tag), for the compiled leg's
+  # session actor (tests/compiled-actor), checked the same way
+  WISP_ACTOR_MANIFEST_SHA256: 7b64a5627bb108b44fec26b6439a33b3ea2cdd6ac10353978d5a595096c386b3
+  WISP_ACTOR_SOURCES_SHA256: 8a00ad057a320c50fe8d46faebc8547cc456d6bbeb9cac8eab87db29fd8561ce
 jobs:
   tests:
     runs-on: ubuntu-24.04
@@ -23,8 +27,12 @@ jobs:
       fail-fast: false
       matrix:
         serve: [door, tcp]
+        # compiled: every session runs an actor with store compiled, as field-node.wasm has it
+        # (0331; lux: the whole suite on compiled code before a node admits with it)
+        actor: [interpreted, compiled]
     env:
       FIELD_SERVE: ${{ matrix.serve }}
+      FIELD_ACTOR: ${{ matrix.actor }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -47,11 +55,24 @@ jobs:
           echo "$THEATER_REPL_SHA256  $RUNNER_TEMP/theater-repl" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/theater-repl"
           echo "THEATER_REPL=$RUNNER_TEMP/theater-repl" >> "$GITHUB_ENV"
+      - name: the compiled actor
+        if: matrix.actor == 'compiled'
+        run: |
+          set -eu
+          base="https://raw.githubusercontent.com/colinrozzi/wisp/$THEATER_REPL_VERSION/wisp/actor"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/wisp-manifest.toml" "$base/manifest.toml"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/wisp-sources.json" "$base/sources.json"
+          echo "$WISP_ACTOR_MANIFEST_SHA256  $RUNNER_TEMP/wisp-manifest.toml" | sha256sum -c -
+          echo "$WISP_ACTOR_SOURCES_SHA256  $RUNNER_TEMP/wisp-sources.json" | sha256sum -c -
+          out=$(tests/compiled-actor "$RUNNER_TEMP/compiled" "$RUNNER_TEMP/wisp-manifest.toml" "$RUNNER_TEMP/wisp-sources.json")
+          echo "THEATER_REPL=$out/theater-repl" >> "$GITHUB_ENV"
       - name: tests
         run: |
           set -u
           failed=0
           for t in tests/test-*; do
+            # test-guards edits store.wisp's source; a store compiled into the actor doesn't read it
+            if [ "$FIELD_ACTOR" = compiled ] && [ "$t" = tests/test-guards ]; then echo "skip $t (compiled)"; continue; fi
             echo "::group::$t"
             if ! timeout 900 "$t"; then failed=$((failed + 1)); echo "::error::$t failed"; fi
             echo "::endgroup::"
@@ -68,3 +89,17 @@ jobs:
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       - name: Build
         run: nix build .#packages -L && cat result/*.sha256
+      # reproducible: a second build of the node gives the same bytes (nix compares them)
+      - name: Rebuild field-node
+        run: nix build .#field-node --rebuild -L
+      - name: theater-repl, pinned
+        run: |
+          set -eu
+          url="https://github.com/colinrozzi/wisp/releases/download/$THEATER_REPL_VERSION/theater-repl-linux-x86_64"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/theater-repl" "$url"
+          [ "$(stat -c %s "$RUNNER_TEMP/theater-repl")" = "$THEATER_REPL_SIZE" ]
+          echo "$THEATER_REPL_SHA256  $RUNNER_TEMP/theater-repl" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/theater-repl"
+      # the node a release publishes, as built: its door, admit, sub and seen events
+      - name: test-package on the built field-node.wasm
+        run: THEATER_REPL="$RUNNER_TEMP/theater-repl" FIELD_PACKAGE="$PWD/result/field-node.wasm" tests/test-package

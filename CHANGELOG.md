@@ -12,6 +12,15 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
 ## Unreleased
 
+- **field-node.wasm has its store compiled** (ticket 0331; compiled Wisp M3, wisp v0.1.84). store
+  (with eventmodel and idmodel) is compiled to a package and composed into the node; paths is
+  shared, one copy. Measured on the node package: admit 59.9 -> 31.4 ms, pull 322 -> 104 ms (median).
+  The package is 4.5 MB (1.8 MB before). The build is reproducible (`nix build --rebuild` gives
+  the same bytes). The flake and tests pin theater-repl v0.1.84; WISP stays v0.1.68 (the file
+  mode's minimum: the package carries its own interpreter). test-package builds the node as the
+  flake does; CI also runs test-package on the built field-node.wasm, rebuilds it (same bytes),
+  and runs the whole suite on a compiled actor (tests/compiled-actor; test-guards excepted). field-peer and field-gate are unchanged (interpreted).
+
 - **paths is contracted** (wisp ticket 1420f83b; ilse): field-dir (-> string), field-dir-set!
   (-> string (result string string)), fpath (-> string string). A compiled package that embeds
   paths (a compiled store) can then share it with interpreted code, so the store's directory is
