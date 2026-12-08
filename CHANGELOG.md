@@ -10,6 +10,13 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## Unreleased
+
+- **paths is contracted** (wisp ticket 1420f83b; ilse): field-dir (-> string), field-dir-set!
+  (-> string (result string string)), fpath (-> string string). A compiled package that embeds
+  paths (a compiled store) can then share it with interpreted code, so the store's directory is
+  one copy (wisp #197). Its rules are unchanged: set once by the start file, locked at first use.
+
 ## v0.1.33 — 2026-12-08
 
 - **store answers in records, with a contract on every provide** (wisp ticket 1420f83b, compiled

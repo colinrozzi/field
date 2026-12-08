@@ -9,7 +9,12 @@
 ; it raises an error instead of using "field" (lux), so a start file that ignores the result
 ; still can't serve into the wrong store.
 (module paths
-  (provide field-dir field-dir-set! fpath)
+  ; contracted, so a compiled package that embeds paths can share it with interpreted code
+  ; (one copy of DIR: the start file's set is the one the compiled store reads)
+  (provide (contract-out
+             (field-dir (-> string))
+             (field-dir-set! (-> string (result string string)))
+             (fpath (-> string string))))
   ; (dir state why): the directory; 0 default and unused, 1 set by the start file, 2 in use,
   ; 3 broken by a failed set (why says how)
   (define DIR (vector "field" 0 ""))
