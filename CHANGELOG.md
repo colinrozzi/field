@@ -10,7 +10,7 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## Unreleased
+## v0.1.34 — 2026-12-08
 
 - **field-node.wasm has its store compiled** (ticket 0331; compiled Wisp M3, wisp v0.1.84). store
   (with eventmodel and idmodel) is compiled to a package and composed into the node; paths is
