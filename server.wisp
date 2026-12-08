@@ -99,15 +99,15 @@
     (if (>= i (length es)) out
       (let (e (list-get es i))
         (entry-lines es (+ i 1)
-          (if (has-prefix (list-get e 1) PRIVATE) out
-            (string-append out (list-get e 0) " " (list-get e 1) " " (list-get e 2) "\n")))))))
+          (if (has-prefix (seen-entry.scope e) PRIVATE) out
+            (string-append out (seen-entry.id e) " " (seen-entry.scope e) " " (seen-entry.kind e) "\n")))))))
 
   (define do-follow (lambda (w)
     (if (< (length w) 4) (err-reply "follow wants <after> <scope> <kind>")
       (if (= (field-after-ok? (list-get w 1)) 0) (err-reply "unknown cursor")
       (let (f (field-follow (dash (list-get w 1)) (dash (list-get w 2)) (dash (list-get w 3))))
-        (ok-reply (string-append (orz (list-get f 0)) " " (num->str (list-get f 2)) "\n"
-                                 (entry-lines (list-get f 1) 0 ""))))))))
+        (ok-reply (string-append (orz (page.cursor f)) " " (if (page.more f) "1" "0") "\n"
+                                 (entry-lines (page.entries f) 0 ""))))))))
 
   (define do-get (lambda (w)
     (if (< (length w) 2) (err-reply "get wants <id>")
@@ -122,42 +122,42 @@
       (let (keys (if (string=? (list-get w 1) "-") (list "") (split-from (list-get w 1) b-comma 0 (list))))
        (if (or (null? keys) (< 8 (length keys))) (err-reply "scope takes 1 to 8 keys")
         (let (f (field-scope keys (dash (list-get w 2)) (if (< (length w) 4) "" (dash (list-get w 3))) SCOPE-PAGE))
-        (ok-reply (string-append (orz (list-get f 0)) " " (num->str (list-get f 2)) " " (orz (list-get f 3)) "\n"
-                                 (scope-lines (list-get f 1) "")))))))))
+        (ok-reply (string-append (orz (scope-page.cursor f)) " " (if (scope-page.more f) "1" "0") " " (orz (scope-page.next f)) "\n"
+                                 (scope-lines (scope-page.entries f) "")))))))))
   (define do-scope-pull (lambda (w)
     (if (< (length w) 3) (err-reply "scope-pull wants <prefix> <after> <kind>")
       (let (keys (if (string=? (list-get w 1) "-") (list "") (split-from (list-get w 1) b-comma 0 (list))))
        (if (or (null? keys) (< 8 (length keys))) (err-reply "scope-pull takes 1 to 8 keys")
         (let (f (field-scope keys (dash (list-get w 2)) (if (< (length w) 4) "" (dash (list-get w 3))) PULL-PAGE))
-          (ok-reply (string-append (orz (list-get f 0)) " " (num->str (list-get f 2)) " " (orz (list-get f 3)) "\n"
-                                   (scope-records (list-get f 1) "")))))))))
+          (ok-reply (string-append (orz (scope-page.cursor f)) " " (if (scope-page.more f) "1" "0") " " (orz (scope-page.next f)) "\n"
+                                   (scope-records (scope-page.entries f) "")))))))))
   ; scope entries (seq id scope kind) as pull records, leaving out private/ and
   ; any event this store can't read back
   (define scope-records (lambda (es out)
     (if (null? es) out
       (let (e (car es))
         (scope-records (cdr es)
-          (if (has-prefix (list-get e 2) PRIVATE) out
-            (let (f (field-file (list-get e 1)))
+          (if (has-prefix (scope-entry.scope e) PRIVATE) out
+            (let (f (field-file (scope-entry.id e)))
               (if (string=? f "") out
-                (string-append out (list-get e 1) " " (list-get e 2) " " (list-get e 3) " "
+                (string-append out (scope-entry.id e) " " (scope-entry.scope e) " " (scope-entry.kind e) " "
                                (num->str (string-len f)) "\n" f)))))))))
   (define scope-lines (lambda (es out)
     (if (null? es) out
       (let (e (car es))
         (scope-lines (cdr es)
-          (if (has-prefix (list-get e 2) PRIVATE) out
-            (string-append out (num->str (list-get e 0)) " " (list-get e 1) " " (list-get e 2) " " (list-get e 3) "\n")))))))
+          (if (has-prefix (scope-entry.scope e) PRIVATE) out
+            (string-append out (num->str (scope-entry.n e)) " " (scope-entry.id e) " " (scope-entry.scope e) " " (scope-entry.kind e) "\n")))))))
 
   ; the pull records for entries es from i, skipping what isn't shared
   (define pull-records (lambda (es i out)
     (if (>= i (length es)) out
       (let (e (list-get es i))
         (pull-records es (+ i 1)
-          (if (has-prefix (list-get e 1) PRIVATE) out
-            (let (f (field-file (list-get e 0)))
+          (if (has-prefix (seen-entry.scope e) PRIVATE) out
+            (let (f (field-file (seen-entry.id e)))
               (if (string=? f "") out
-                (string-append out (list-get e 0) " " (list-get e 1) " " (list-get e 2) " "
+                (string-append out (seen-entry.id e) " " (seen-entry.scope e) " " (seen-entry.kind e) " "
                                (num->str (string-len f)) "\n" f)))))))))
 
   ; A page of whole seen events, stopping before the one that would take the reply past PAGE-BYTES
@@ -198,7 +198,7 @@
   (define keep-wanted (lambda (es ps i out)
     (if (>= i (length es)) out
       (keep-wanted es ps (+ i 1)
-        (if (or (null? ps) (= (any-prefix? (list-get (list-get es i) 1) ps) 1)) (list-push out (list-get es i)) out)))))
+        (if (or (null? ps) (= (any-prefix? (seen-entry.scope (list-get es i)) ps) 1)) (list-push out (list-get es i)) out)))))
   (define do-after (lambda (w)
     (if (< (length w) 4) (err-reply "after wants <pos> <prefixes> <limit>")
       (let (n (str->num (list-get w 3)))

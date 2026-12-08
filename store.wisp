@@ -21,16 +21,48 @@
 ;   field/blobs/ab/cdef...     a blob: the bytes whose sha256 is abcdef... (SPEC-node 7.1)
 ;   field/scope-index/...      the seen entries by scope (see "the scope index")
 (module store
-  (provide field-start field-append field-admit field-get field-exists field-file
-           field-follow field-follow-n field-walk field-seen-entries field-seen-next field-seen-read field-seen-head field-subscribe field-scope
-           event-id event-author event-scope event-kind event-time
-           event-parents event-links event-body event-sig bad? bad-reason
-           field-blob-put field-blob-get field-blob-exists)
+  (provide (contract-out
+             (field-start (-> string string))
+             (field-admit (-> string string string string))
+             (field-get (-> string (result event string)))
+             (field-exists (-> string s32))
+             (field-file (-> string string))
+             (field-follow (-> string string string page))
+             (field-seen-entries (-> (result event string) (list seen-entry)))
+             (field-seen-next (-> string string))
+             (field-seen-read (-> string (result event string)))
+             (field-seen-head (-> string))
+             (field-scope (-> (list string) string string s32 scope-page))
+             (event-id (-> (result event string) string))
+             (event-author (-> (result event string) string))
+             (event-scope (-> (result event string) string))
+             (event-kind (-> (result event string) string))
+             (event-time (-> (result event string) string))
+             (event-parents (-> (result event string) (list string)))
+             (event-links (-> (result event string) (list string)))
+             (event-body (-> (result event string) string))
+             (event-sig (-> (result event string) string))
+             (bad? (-> (result event string) bool))
+             (bad-reason (-> (result event string) string))
+             (field-blob-put (-> string string))
+             (field-blob-get (-> string (result string string)))
+             (field-blob-exists (-> string s32)))
+           seen-entry seen-entry.id seen-entry.scope seen-entry.kind
+           page page.cursor page.entries page.more
+           scope-entry scope-entry.n scope-entry.id scope-entry.scope scope-entry.kind
+           scope-page scope-page.cursor scope-page.more scope-page.next scope-page.entries)
   (require paths "./paths.wisp")   ; the store's directory (0268): fpath, field-dir
   (require list "std/list.wisp")
   (require str "std/str.wisp")
   (require idmodel "./idmodel.wisp")
   (require eventmodel "./eventmodel.wisp")   ; an event's text: its encoding and its parser
+
+  ; store's answers as records (compiled Wisp M3, as eventmodel's event in #104): named fields,
+  ; so a reader can't take one shape for another, and Pack-typed at a compiled boundary
+  (record seen-entry (id string) (scope string) (kind string))   ; one line of a seen event
+  (record page (cursor string) (entries (list seen-entry)) (more bool))   ; field-follow's answer
+  (record scope-entry (n s32) (id string) (scope string) (kind string))   ; one scope index line
+  (record scope-page (cursor string) (more bool) (next string) (entries (list scope-entry)))
 
   (define MAX-BODY 16384)
   (define FOLLOW-PAGE 16)   ; seen events per field-follow
@@ -329,7 +361,12 @@
   ; for a reader that pages by seen event (server.wisp's pull and after): up to n seen events after
   ; `after` -> (list cursor events more), and one seen event's entries (id scope kind)
   (define field-walk (lambda (after n) (walk after n (list))))
-  (define field-seen-entries (lambda (e) (seen-entries e)))
+  (define field-seen-entries (lambda (e) (as-seen-entries (seen-entries e))))
+  ; seen rows (id scope kind, as words) as seen-entry records, a typed list; a row of fewer
+  ; than three words is left out, as the scope index skips it
+  (define as-seen-entries (lambda (rows)
+    (fold (lambda (acc w) (if (< (length w) 3) acc (list-push acc (seen-entry (nth w 0) (nth w 1) (nth w 2)))))
+          (list-new seen-entry) rows)))
   ; the seen event after `after` ("" = the first), or ""
   (define seen-after (lambda (after)
     (if (string=? after "") (read-or (fpath "seen-first") "")
@@ -377,7 +414,9 @@
   ; oldest first: one page, as (list cursor entries more). Entries are
   ; (id scope kind); scope "" = all. Pass cursor as `after` next time, and call
   ; again at once when more is 1.
-  (define field-follow (lambda (after scope prefix) (field-follow-n after scope prefix FOLLOW-PAGE)))
+  (define field-follow (lambda (after scope prefix)
+    (let (f (field-follow-n after scope prefix FOLLOW-PAGE))
+      (page (car f) (as-seen-entries (car (cdr f))) (if (= (car (cdr (cdr f))) 1) true false)))))
   ; the same, up to n seen events
   (define field-follow-n (lambda (after scope prefix n)
     (let (w (walk after n (list)))
@@ -517,7 +556,13 @@
   ; field-follow or pull, having missed nothing (else at is ""). While the
   ; index is catching up, a call indexes SX-STEP seen events and answers no
   ; entries with more 1.
+  ; field-scope's answer as a scope-page: its rows (seq id scope kind) as scope-entry records
   (define field-scope (lambda (keys after kprefix n)
+    (let (r (scope-rows keys after kprefix n))
+      (scope-page (car r) (if (= (nth r 2) 1) true false) (nth r 3)
+        (fold (lambda (acc e) (list-push acc (scope-entry (car e) (nth e 1) (nth e 2) (nth e 3))))
+              (list-new scope-entry) (nth r 1))))))
+  (define scope-rows (lambda (keys after kprefix n)
     (begin
       (fs-mkdir SX) (fs-mkdir (string-append SX "/s"))
       (if (= (sx-catch-up SX-STEP) 0) (list after (list) 1 "")
@@ -557,5 +602,6 @@
       (fs-write (fpath "node") store)  ; this node's name, which is its key's: node-chat signs id.* with it
       ; a crash after admitting but before recording: record them now
       (let (unseen (dir-names (fpath "unseen")))
-        (if (null? unseen) (field-seen-head) (record-seen store unseen))))))
+        ; the seen head after any sealing ("" for an empty store), one shape either way
+        (if (null? unseen) (field-seen-head) (begin (record-seen store unseen) (field-seen-head)))))))
 )
