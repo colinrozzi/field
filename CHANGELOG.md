@@ -10,6 +10,18 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.33 — 2026-12-08
+
+- **store answers in records, with a contract on every provide** (wisp ticket 1420f83b, compiled
+  Wisp M3; ilse). field-follow answers `page` (cursor, entries, more), its entries `seen-entry`
+  records (id scope kind); field-seen-entries answers seen-entry records; field-scope answers
+  `scope-page` (cursor, more, next, entries), its entries `scope-entry` records (n id scope kind).
+  field-start answers the seen head after any sealing ("" for an empty store). field-follow-n,
+  field-walk, field-subscribe and field-append are internal now (no callers outside store). The
+  provides carry contract-out, Pack-typed so store can be compiled to a package. server.wisp
+  reads the records by field; the wire text of follow, scope, scope-pull, pull and after is
+  unchanged.
+
 ## v0.1.32 — 2026-12-07
 
 - **eventmodel answers a record and a result** (field PR 104; wisp ticket a3fce7c623e8, compiled
