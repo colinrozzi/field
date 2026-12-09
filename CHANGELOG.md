@@ -10,7 +10,7 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## Unreleased
+## v0.1.40 — 2026-12-09
 
 - **field-node.wasm keeps a binary blob** (0334, fern): built with theater-repl v0.1.88 (wisp
   #203), whose compiled store carries a Wisp string as bytes. Before, a put-blob of bytes that
