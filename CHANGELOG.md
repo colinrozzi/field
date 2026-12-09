@@ -10,6 +10,13 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## Unreleased
+
+- **field-node.wasm keeps a binary blob** (0334, fern): built with theater-repl v0.1.88 (wisp
+  #203), whose compiled store carries a Wisp string as bytes. Before, a put-blob of bytes that
+  aren't UTF-8 trapped the node (a CGRF string must be UTF-8). test-package puts every byte value
+  through the node and reads it back. The flake and tests pin v0.1.88; WISP stays v0.1.68.
+
 ## v0.1.39 — 2026-12-09
 
 - **A peer's pending blobs: each missing one once, at most 2000** (0325 follow-up; lux, tova). A new
