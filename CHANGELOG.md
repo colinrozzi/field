@@ -10,6 +10,14 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## Unreleased
+
+- **The desktop also peers with server2** (0325; tova): `desktop/serve-peer.wisp` follows a list
+  of peers, each `(in out gate)`. server3 is as before; server2 is new, through its gate at
+  `tls:server2.colinrozzi.com:server2.colinrozzi.com:7443:desktop` (its Let's Encrypt
+  certificate, the desktop's key in its gate-keys). A direction's fast blobs timer is now
+  `blobs:<name>`. Not core: the desktop's own service.
+
 ## v0.1.36 — 2026-12-08
 
 - **The six specs of experiment's machinery live in experiment now** (0332; colin): SPEC-actions,
