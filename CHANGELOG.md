@@ -17,6 +17,14 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
   experiment PR 142), and removed here. chat.wisp's comments cite them as
   experiment/docs/SPEC-*.md, and the README's table drops SPEC-run. No code changes.
 
+## unreleased
+
+- **The test vectors are under tests/** (0332, the agreed layout): vectors/ moved to tests/vectors/
+  (chat, doc, mail, id, group, text). chat/run finds the field one level further up; the other
+  runs load chat/run beside them, as before. References follow (field/tests/vectors/...). All six
+  suites pass from the new place. Experiment's vector checks (lib/chat-vectors, lib/mail-vectors,
+  site/test-text, .actions/checks.toml's paths) move in the same commit as its field pointer.
+
 ## v0.1.35 — 2026-12-08
 
 - **The field's docs are in docs/** (0332, the first step of the agreed layout:

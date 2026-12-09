@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write the document vectors (README.md here) from the cases below.
 
-    field/vectors/doc/make
+    field/tests/vectors/doc/make
 
 Each case is a list of events, as (id suffix, kind, time in s, parents, headers,
 text), and what must hold after reading them in that order.

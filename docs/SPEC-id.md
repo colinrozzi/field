@@ -157,7 +157,7 @@ I'd do 1 in this ticket and 2 as its own.
 
 - `field/idmodel.wisp`: the model, used by the node (store.wisp) for the
   check, and by node-chat to find a name's key.
-- `field/vectors/id/`: events, then each name's current and retired keys,
+- `field/tests/vectors/id/`: events, then each name's current and retired keys,
   and which (author, scope, from) the `id` rule admits.
 - lib/chat:
   - `id NAME` shows a name's keys and labels.

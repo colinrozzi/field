@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write the text vectors (README.md here) from the cases below.
 
-    field/vectors/text/make
+    field/tests/vectors/text/make
 
 It holds the reference reader and writer for field/SPEC-text.md (a plain
 character tree; the spec's rules, nothing faster), builds each case's events

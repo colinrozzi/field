@@ -2,7 +2,7 @@
 ; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
 ; textmodel.wisp — live text on the field (field/docs/SPEC-text.md): Fugue on doc.ops
 ; events. Pure: no files, no network; docs.wisp keeps the models and talks to
-; the store. It passes field/vectors/text/ (field/vectors/text/run).
+; the store. It passes field/tests/vectors/text/ (field/tests/vectors/text/run).
 ;
 ;   (text-new)                      an empty model
 ;   (text-apply m id body)          -> m with doc.ops event `id` applied (body: its text)
@@ -19,7 +19,7 @@
 ;
 ; Characters are code points; Wisp strings are UTF-8 bytes, so offsets go
 ; through cp-byte. Every walk is a loop (a tail call, or an explicit stack):
-; the tree can be thousands of characters deep (vectors/text/12-big).
+; the tree can be thousands of characters deep (tests/vectors/text/12-big).
 ;
 ; The tree is kept as runs: a node is characters k0 .. k0+len-1 of one event,
 ; each the right child of the one before (SPEC-text 3). Only its first

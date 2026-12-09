@@ -164,7 +164,7 @@ does `mail.read` into `mail/N`.
 
 ## 8. Conformance
 
-A reader MUST pass every case in `field/vectors/group/`. Each case gives
+A reader MUST pass every case in `field/tests/vectors/group/`. Each case gives
 events, then each group's effective members and roles, each branch's
 members, and what the mailbox addresses.
 

@@ -1,8 +1,8 @@
 ; NOT CORE (0268): a service or its reader, not the field's core library (event format, store,
 ; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
 ; docmodel.wisp — the document model of field/docs/SPEC-doc.md, section 2, kept in
-; files beside chatmodel.wisp's (same dir). It passes field/vectors/doc/
-; (field/vectors/doc/run). Feed each chat event to chat-add, then to doc-add:
+; files beside chatmodel.wisp's (same dir). It passes field/tests/vectors/doc/
+; (field/tests/vectors/doc/run). Feed each chat event to chat-add, then to doc-add:
 ;
 ;   (doc-add dir id scope kind text)   text: the canonical text (no sig line)
 ;

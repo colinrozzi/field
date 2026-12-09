@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Check field/textmodel.wisp against the text vectors (README.md here).
 
-    systemd-run --user --scope -p MemoryMax=4G field/vectors/text/run [CASE.json ...]
+    systemd-run --user --scope -p MemoryMax=4G field/tests/vectors/text/run [CASE.json ...]
 
-Uses field/vectors/chat/run's private daemon (its own port and filesystem
+Uses field/tests/vectors/chat/run's private daemon (its own port and filesystem
 root; nothing touches the real node). A reader case applies its events in
 every listed order, from an empty model each time, and checks `expect`; a
 writer case builds the state, then checks each write's ops, the text after

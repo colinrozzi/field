@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check field/chatmodel.wisp against the chat vectors (README.md here).
 
-    field/vectors/chat/run [CASE.json ...]
+    field/tests/vectors/chat/run [CASE.json ...]
 
 Starts its own theater-repl daemon on a free port, with a temporary
 filesystem root holding a copy of field/ and its own config (no services, no
@@ -12,7 +12,7 @@ import json, os, shutil, signal, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FIELD = HERE.parent.parent
+FIELD = HERE.parent.parent.parent   # tests/vectors/chat -> the field
 F, L = "~~F~~", "~~L~~"   # field and list separators in the model's answers
 
 

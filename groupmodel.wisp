@@ -2,8 +2,8 @@
 ; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
 ; groupmodel.wisp — the groups of field/docs/SPEC-group.md, kept in files so a
 ; long-running reader can add one event at a time. mailmodel.wisp keeps one
-; (so push.wisp has groups too); it passes field/vectors/group/
-; (field/vectors/group/run). Feed it each event in scope group/<g>, in the
+; (so push.wisp has groups too); it passes field/tests/vectors/group/
+; (field/tests/vectors/group/run). Feed it each event in scope group/<g>, in the
 ; node's seen chain order, once:
 ;
 ;   (group-add dir id scope kind text)  text: the canonical text (no sig line)

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Check field/mailmodel.wisp against the mailbox vectors (README.md here).
 
-    field/vectors/mail/run [CASE.json ...]
+    field/tests/vectors/mail/run [CASE.json ...]
 
-Uses field/vectors/chat/run's private daemon (its own port and filesystem
+Uses field/tests/vectors/chat/run's private daemon (its own port and filesystem
 root; nothing touches the real node), feeds each event to mail-add, and asks
 the model for each fact in `expect`.
 """

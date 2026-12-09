@@ -2,7 +2,7 @@
 ; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
 ; mailmodel.wisp — the mailbox of field/docs/SPEC-mailbox.md, kept in files so a
 ; long-running reader (site/push.wisp) can add one event at a time. It
-; passes field/vectors/mail/ (field/vectors/mail/run). Feed it every event in
+; passes field/tests/vectors/mail/ (field/tests/vectors/mail/run). Feed it every event in
 ; the node's seen chain order, once, from every scope; it keeps the chat
 ; model (chatmodel.wisp) in <dir>/chat itself:
 ;

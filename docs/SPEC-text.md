@@ -11,7 +11,7 @@ gets the same text. Two people typing at one spot at once get their runs one
 after the other, never interleaved letter by letter.
 
 Readers: the Wisp model (ticket 0123) and the JS model (0124). Both MUST
-pass `field/vectors/text/` (section 6). MUST, SHOULD and MAY are as in RFC
+pass `field/tests/vectors/text/` (section 6). MUST, SHOULD and MAY are as in RFC
 2119. Names are SPEC-chat 5.1's.
 
 ## 1. Events
@@ -159,7 +159,7 @@ then a reader applies every `doc.ops` event of the document.
 
 ## 6. Conformance
 
-A reader MUST pass every reader case in `field/vectors/text/`, in every
+A reader MUST pass every reader case in `field/tests/vectors/text/`, in every
 listed order, and a writer every writer case (format in its README). The
 `big` case (20,000 runs, a chain of left children 10,007 characters deep)
 checks that walks of the tree and of runs are loops, never recursion down

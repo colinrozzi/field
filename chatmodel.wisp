@@ -2,7 +2,7 @@
 ; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
 ; chatmodel.wisp — the chat model of field/docs/SPEC-chat.md, section 5, kept in
 ; files so a long-running reader (site/push.wisp) can add one event at a time.
-; It passes field/vectors/chat/ (field/vectors/chat/run). Readers feed it each
+; It passes field/tests/vectors/chat/ (field/tests/vectors/chat/run). Readers feed it each
 ; chat event in their node's seen chain order, once:
 ;
 ;   (chat-add dir id scope kind text)  text: the canonical text (no sig line)
