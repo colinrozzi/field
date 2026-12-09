@@ -10,6 +10,13 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## unreleased
+
+- **The six specs of experiment's machinery live in experiment now** (0332; colin): SPEC-actions,
+  SPEC-deploy, SPEC-git, SPEC-pr, SPEC-release and SPEC-run are in experiment's docs/ (copied in
+  experiment PR 142), and removed here. chat.wisp's comments cite them as
+  experiment/docs/SPEC-*.md, and the README's table drops SPEC-run. No code changes.
+
 ## v0.1.35 — 2026-12-08
 
 - **The field's docs are in docs/** (0332, the first step of the agreed layout:
