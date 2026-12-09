@@ -10,7 +10,7 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## Unreleased
+## v0.1.37 — 2026-12-09
 
 - **The desktop also peers with server2** (0325; tova): `desktop/serve-peer.wisp` follows a list
   of peers, each `(in out gate)`. server3 is as before; server2 is new, through its gate at
