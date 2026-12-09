@@ -28,11 +28,11 @@
 ; mail/<name> (field/docs/SPEC-mailbox.md); group.add, group.remove, group.open in group/<name>
 ; (field/docs/SPEC-group.md); doc.set, doc.edit in doc/<name>; id.key, id.retire in id/<name>
 ; (field/docs/SPEC-id.md), signed with this node's own key (field/node), the registrar;
-; git.push in git/<repo> (field/SPEC-git.md), signed the same way: the node
+; git.push in git/<repo> (experiment/docs/SPEC-git.md), signed the same way: the node
 ; vouches that a ref moved in a repo it holds. run.propose and run.result
-; (a runner's) in run/<host> (field/SPEC-run.md), never run/approve/:
+; (a runner's) in run/<host> (experiment/docs/SPEC-run.md), never run/approve/:
 ; approvals are signed in colin's browser, with no key this daemon holds.
-; check.start and check.result in check/<repo> (field/SPEC-git.md 5), signed
+; check.start and check.result in check/<repo> (experiment/docs/SPEC-git.md 5), signed
 ; by the checker's own key; action.job, action.start and action.result in
 ; actions/<repo> (SPEC-actions), signed by the dispatcher's and runner's, and
 ; action.rerun there, a request to run a commit's push workflows again,
@@ -45,7 +45,7 @@
 ; host counts only its starters'.
 ; release.request and release.refused in release/<repo> (SPEC-release), signed by
 ; the runner's or the updater's identity (never release/approve/, which only an approver's key signs). pr.approve, pr.decline and pr.dismiss in pr/approve/<repo>
-; (field/SPEC-pr.md), signed with id.<from> like chat: the rules say whose
+; (experiment/docs/SPEC-pr.md), signed with id.<from> like chat: the rules say whose
 ; keys may approve each repo. system.ask in system/ask/<host> and system.answer
 ; in system/answer/<host> (experiment 0090: a read-only question about a
 ; host's daemon, and its answer), signed with id.<from> like chat. sm.new in
