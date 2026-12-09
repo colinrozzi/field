@@ -13,8 +13,8 @@
       # imports exactly what its manifest's handlers grant, with this binary's interpreter in it;
       # binaryen's wasm-merge composes the crypto library
       bundler = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/wisp/releases/download/v0.1.84/theater-repl-linux-x86_64";
-        sha256 = "9782e96cce41c6eda2a7724a004ae4ad92db0cc301cd1d593bd9393a2d6d3710";
+        url = "https://github.com/colinrozzi/wisp/releases/download/v0.1.88/theater-repl-linux-x86_64";
+        sha256 = "75ccf2b03651cdf140f00e7f88998fd2ddf19b564e4fd641936c6184644e1612";
       };
       # NAME.wasm: its start file and the modules it loads (as field/<file>.wisp inside the package),
       # bundled against package/NAME.toml. compile: modules compiled to packages and composed in

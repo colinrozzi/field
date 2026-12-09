@@ -95,6 +95,32 @@ other = "ab" + "d" * 62
 open(f"{T}/root/store/events/ab/{other[2:]}", "w").write("sig x\nfield 1\nauthor a\nscope field/seen/other\nkind field.seen\n")
 r = req(f"pull {other}\n".encode())
 check("another store's seen event is no cursor here", r.startswith(b"err "), r[:80])
+# a binary blob (0334, fern): bytes that aren't UTF-8 are kept and read back as they are, and
+# the node stays up (the compiled store carried a Wisp string as a CGRF string, which must be
+# UTF-8, and trapped)
+def framed(data):
+    c = socket.create_connection(("127.0.0.1", int(door)), timeout=10); c.sendall(data)
+    buf = b""
+    while b"\n" not in buf:
+        d = c.recv(65536)
+        if not d: break
+        buf += d
+    head, _, rest = buf.partition(b"\n")
+    n = int(head.split(b" ")[1]) if head.count(b" ") else 0
+    while len(rest) < n:
+        d = c.recv(65536)
+        if not d: break
+        rest += d
+    c.close()
+    return head, rest
+blob = bytes(range(256)) * 4
+bh = hashlib.sha256(blob).hexdigest()
+head, body = framed(f"put-blob {bh} {len(blob)}\n".encode() + blob)
+check("a binary blob (every byte value) is kept", head == b"ok 64" and body == bh.encode(), (head, body[:80]))
+check("the node answers after it", req(b"head\n").startswith(b"ok "), req(b"head\n"))
+head, body = framed(f"blob {bh}\n".encode())
+check("and gives the blob back byte for byte", head.startswith(b"ok ") and body == blob, (head, len(body)))
+check("has-blob names it", framed(f"has-blob {bh}\n".encode())[1] == b"1")
 check("the store is in its arg dir, under the restrict (store/events), and nowhere else",
       os.path.isdir(f"{T}/root/store/events") and not os.path.exists(f"{T}/root/field"), sorted(os.listdir(f"{T}/root")))
 sys.exit(1 if bad else 0)
