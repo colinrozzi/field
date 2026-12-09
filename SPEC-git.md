@@ -58,11 +58,11 @@ the desktop. Later steps (PRs, checks) read the same events.
 
 Today git reaches server3 over ssh, as a `git` user whose login shell is
 git-shell and whose one key runs a forced command. The field gate (0051,
-SPEC-node.md section 10) already admits a peer by TLS plus a signed
+docs/SPEC-node.md section 10) already admits a peer by TLS plus a signed
 challenge from a node key. A later step could add a git verb to the gate
 that pipes `git-receive-pack`/`git-upload-pack` over that authenticated
 stream, with the pusher being the key that signed the challenge (or a
-person's identity key, field/SPEC-id.md). That would replace the ssh key and
+person's identity key, field/docs/SPEC-id.md). That would replace the ssh key and
 git-serve, and make `from` a real identity. Not built in 0096.
 
 ## 5. Checks on each pushed commit

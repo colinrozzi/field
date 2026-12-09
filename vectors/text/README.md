@@ -1,6 +1,6 @@
 # Text test vectors
 
-Each file is one case for a text reader or writer (field/SPEC-text.md). `make`
+Each file is one case for a text reader or writer (field/docs/SPEC-text.md). `make`
 writes them from the cases in it, with a reference reader and writer that
 follow the spec's rules on a plain character tree; edit the cases there, not
 the JSON. Run it only under a memory cap (the shared daemon lives in the same

@@ -5,14 +5,14 @@ branch `documents-on-the-field`). A document is a chat branch with sections
 that people edit, comments on a section, and the history of every edit. The
 first one is the theater permissions policy (branch `theater-permissions`).
 
-Documents are a reading of chat events (field/SPEC-chat.md), plus one new
+Documents are a reading of chat events (field/docs/SPEC-chat.md), plus one new
 kind, `chat.edit`. Everything is in scope `chat/main`, signed by node-chat
 like any chat event. Readers: `field/docmodel.wisp` (with the vectors in
 `field/vectors/doc/`), `lib/chat` (the `doc` verbs) and `site/public/chat.js`
 (`/personal/docs`).
 
 **Since ticket 0074** a new document lives in its own scope, `doc/<D>`, with a
-group and a discussion branch (field/SPEC-group.md 6): `doc.set` instead of
+group and a discussion branch (field/docs/SPEC-group.md 6): `doc.set` instead of
 the branch's `doc` keys, `doc.edit` instead of `chat.edit` (the same model,
 the document taken from the scope), and comments in the discussion branch
 with a `doc D` header. The documents below, in a branch, stay readable.

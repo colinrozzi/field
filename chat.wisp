@@ -1,10 +1,10 @@
 ; NOT CORE (0268): a service or its reader, not the field's core library (event format, store,
 ; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
 ; chat.wisp — post chat events into this machine's field store (see
-; field/CHAT.md). lib/chat is the client; this signs, since keys stay in the
+; field/docs/CHAT.md). lib/chat is the client; this signs, since keys stay in the
 ; daemon. Who wrote an event is the body's first line, "from NAME"; it is
 ; signed with NAME's key id.NAME, and refused if this daemon has none
-; (field/SPEC-id.md; `lib/chat ME id-new NAME` makes one). Anyone who can
+; (field/docs/SPEC-id.md; `lib/chat ME id-new NAME` makes one). Anyone who can
 ; reach this port can write as any name whose key is here: the trust is this
 ; machine's.
 ;
@@ -25,9 +25,9 @@
 ;
 ; kind is chat.msg, chat.join, chat.leave, chat.branch, chat.set or chat.edit, and the event's
 ; scope is chat/<thread>. Or one of these, and <thread> is the scope itself: mail.read in
-; mail/<name> (field/SPEC-mailbox.md); group.add, group.remove, group.open in group/<name>
-; (field/SPEC-group.md); doc.set, doc.edit in doc/<name>; id.key, id.retire in id/<name>
-; (field/SPEC-id.md), signed with this node's own key (field/node), the registrar;
+; mail/<name> (field/docs/SPEC-mailbox.md); group.add, group.remove, group.open in group/<name>
+; (field/docs/SPEC-group.md); doc.set, doc.edit in doc/<name>; id.key, id.retire in id/<name>
+; (field/docs/SPEC-id.md), signed with this node's own key (field/node), the registrar;
 ; git.push in git/<repo> (field/SPEC-git.md), signed the same way: the node
 ; vouches that a ref moved in a repo it holds. run.propose and run.result
 ; (a runner's) in run/<host> (field/SPEC-run.md), never run/approve/:
@@ -110,7 +110,7 @@
                                 (if (or (string=? k "agent.start") (string=? k "agent.stop") (string=? k "actor.start") (string=? k "actor.stop")
                                         (string=? k "actor.restart") (string=? k "actor.status")) "host/" "")))))))))))))))))))))
   ; id.* and git.push are signed by this node's own key. The rest by the
-  ; key of the body's `from`, id.<from> (field/SPEC-id.md 5), or "" if this
+  ; key of the body's `from`, id.<from> (field/docs/SPEC-id.md 5), or "" if this
   ; daemon holds none: the chat keys stopped at rules step C.
   (define signer (lambda (kind body)
     (if (or (string=? (scope-for kind) "id/") (string=? (scope-for kind) "git/")) (match (fs-read-text "field/node") ((ok n) n) ((err e) "no-node-name"))

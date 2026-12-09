@@ -1,6 +1,6 @@
 ; NOT CORE (0268): a service or its reader, not the field's core library (event format, store,
 ; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
-; groupmodel.wisp — the groups of field/SPEC-group.md, kept in files so a
+; groupmodel.wisp — the groups of field/docs/SPEC-group.md, kept in files so a
 ; long-running reader can add one event at a time. mailmodel.wisp keeps one
 ; (so push.wisp has groups too); it passes field/vectors/group/
 ; (field/vectors/group/run). Feed it each event in scope group/<g>, in the

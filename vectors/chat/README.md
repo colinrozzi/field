@@ -1,6 +1,6 @@
 # Chat test vectors
 
-Each file is one case for a chat reader (field/SPEC-chat.md):
+Each file is one case for a chat reader (field/docs/SPEC-chat.md):
 
 ```
 {"name": "...", "about": "what it shows",
@@ -14,7 +14,7 @@ a node's seen chain. Then every fact in `expect` must hold.
 ## The events
 
 `file_text` is an event file as a node stores it and as `get` returns it
-(field/SPEC-node.md, "The event file"): a line `sig <hex>`, then the
+(field/docs/SPEC-node.md, "The event file"): a line `sig <hex>`, then the
 canonical text. Two parts are fake, so these vectors test chat readers only,
 not a node's admission:
 

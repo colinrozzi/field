@@ -1,6 +1,6 @@
 ; NOT CORE (0268): a service or its reader, not the field's core library (event format, store,
 ; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
-; docmodel.wisp — the document model of field/SPEC-doc.md, section 2, kept in
+; docmodel.wisp — the document model of field/docs/SPEC-doc.md, section 2, kept in
 ; files beside chatmodel.wisp's (same dir). It passes field/vectors/doc/
 ; (field/vectors/doc/run). Feed each chat event to chat-add, then to doc-add:
 ;
@@ -15,7 +15,7 @@
 ;   <dir>/d/<b>/s/<sec>/first       "<time> <id>" of its earliest edit; place: that edit's after
 ;   <dir>/d/<b>/c/<sec>             comment ids, in arrival order
 ;   <dir>/r/<root>                  "yes" or "no"; rt/<root> is "<time> <id>" of that reply
-;   <dir>/ds/<D>/<key>              a document in scope doc/<D> (field/SPEC-group.md 6): its
+;   <dir>/ds/<D>/<key>              a document in scope doc/<D> (field/docs/SPEC-group.md 6): its
 ;                                   doc.set values; st/<key> is "<time> <id>" of the set
 ; A document is named by its branch, or doc/<D> for one in its own scope.
 (module docmodel

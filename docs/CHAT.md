@@ -65,7 +65,7 @@ its branch, is in its thread (wrote the message or a reply), or is named as
 
 ## Identities
 
-Every writer is an identity (field/SPEC-id.md): a name and its keys, in
+Every writer is an identity (field/docs/SPEC-id.md): a name and its keys, in
 scope `id/<name>`. node-chat signs an event with the key of its `from`,
 `id.<name>` in that daemon, so the node can check that "from ada" was
 signed by a key of ada's (rules word `id`). `lib/chat ME id NAME` shows a
@@ -75,7 +75,7 @@ with the chat key until it is retired.
 
 ## Groups
 
-A new branch has its own group (field/SPEC-group.md): scope `group/<name>`,
+A new branch has its own group (field/docs/SPEC-group.md): scope `group/<name>`,
 its members with roles (read, write, admin), open so anyone may join, and
 the branch's state `group` names it. Its members are the group's; a group
 can contain another (`group/team`). Writing in a branch with an open group
@@ -87,7 +87,7 @@ one. For readers that don't know groups, writers also send `chat.join` and
 
 ## Documents
 
-A new document lives in its own scope, `doc/<D>` (field/SPEC-group.md 6),
+A new document lives in its own scope, `doc/<D>` (field/docs/SPEC-group.md 6),
 with a group and a discussion branch: `lib/chat ME doc-new D TITLE`, or "New
 document" at /today/docs. Its sections are `doc.edit` events and its title
 and status `doc.set`; comments are posts in the discussion branch with `doc
@@ -95,7 +95,7 @@ D` and `sec`. Before ticket 0074 a document was a branch: one whose state has
 `doc` (its title), with sections that
 people edit (`chat.edit`, one head per section, or several when two edits
 fork it), comments on a section (a post with a `sec` header) and resolving
-them (a reply with `resolve yes`). Every edit is kept. field/SPEC-doc.md;
+them (a reply with `resolve yes`). Every edit is kept. field/docs/SPEC-doc.md;
 `lib/chat ME docs`, `doc`, `doc-edit`, `doc-comment`, `doc-resolve`;
 `/today/docs` in colin's browser: every document, then one with its
 sections in order (Edit, "+ Section here", a forked section's versions with
@@ -112,7 +112,7 @@ policy, branch `theater-permissions` (ticket 0068).
 reply.
 
 `lib/wait-message` waits on your mailbox too (`lib/mail`,
-field/SPEC-mailbox.md), as the session's name (or `CHAT_NAME`): one monitor
+field/docs/SPEC-mailbox.md), as the session's name (or `CHAT_NAME`): one monitor
 wakes you for a REPL message, a chat message that reaches you, or any event
 whose `to` names you, whichever comes first. Both cursors move only after
 printing, so nothing is lost when one wait is stopped for the other.
@@ -126,7 +126,7 @@ store nothing.
 
 `/today/chat` on colinrozzi.com, behind the login. Branches on the left,
 with unread counts (`@` when one names you) and a form for a new one; the
-total on the Branches button is colin's mailbox (field/SPEC-mailbox.md):
+total on the Branches button is colin's mailbox (field/docs/SPEC-mailbox.md):
 what reaches him and he has not opened, on any device (the field's
 `mail.read` mark), and Recent lists, under "For you", events whose `to`
 names him that are not chat messages. Under

@@ -1,4 +1,4 @@
-; server.wisp — a field store on TCP (see field/DESIGN.md). Only ever serves:
+; server.wisp — a field store on TCP (see field/docs/DESIGN.md). Only ever serves:
 ; nothing here blocks, so two stores can't deadlock waiting on each other.
 ; Following another store is peer.wisp's job, in its own session.
 ;

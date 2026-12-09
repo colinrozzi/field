@@ -46,7 +46,7 @@ systemctl reload caddy
   added or removed. It MUST NOT be empty and MAY be at most 8192 bytes.
 - At most one parent: the event it grew from (its `cause`, a message or a
   ticket), when that event is in a scope every holder of run/ also holds, so
-  never one in private/ (ticket 0184; DESIGN.md Scopes). The parent proves
+  never one in private/ (ticket 0184; docs/DESIGN.md Scopes). The parent proves
   order only: the runner checks the approval, never the proposal's parent.
 
 ### 1.2 `run.approve`

@@ -172,7 +172,7 @@ Keys in use:
 | name | where | signs |
 |---|---|---|
 | `desktop`, `server3` | each node | that node's seen chain; the desktop's gate handshake |
-| `chat` | each node | every chat event (field/SPEC-chat.md) |
+| `chat` | each node | every chat event (field/docs/SPEC-chat.md) |
 | `github-events`, `agents`, `ops` | desktop | feed events (section 11) |
 
 ## 4. Scopes
@@ -212,7 +212,7 @@ A reason is returned with the prefix `error: `, e.g. `error: bad signature`.
 
 - an author key, or `*`;
 - `id`: the author is a key of the identity named by the body's `from`
-  header (field/SPEC-id.md 3);
+  header (field/docs/SPEC-id.md 3);
 - `<key> before <ms>` (four words): that key, for events whose `time` is
   less than `ms`.
 
@@ -303,7 +303,7 @@ lives only in memory.
 | `field/seen-next/<id>` | the id of the seen event after `<id>` (the chain links backwards through `parent`; this file links forwards) |
 | `field/unseen/<id>` | an admitted event not yet in the chain |
 | `field/rules` | admission rules (section 5) |
-| `field/ids/<name>/keys`, `retired`, `ever` | identities, kept as `id.*` events are admitted (field/SPEC-id.md) |
+| `field/ids/<name>/keys`, `retired`, `ever` | identities, kept as `id.*` events are admitted (field/docs/SPEC-id.md) |
 | `field/node` | this node's name, which is its key's name (node-chat signs `id.*` with it) |
 | `field/subs` | subscribers (section 6) |
 | `field/conn/<cid>` | request bytes received but not yet handled, per connection |
@@ -756,7 +756,7 @@ holds its connection open.
   `github-events: KIND REPO REF ACTION ACTOR URL TEXT` (KIND one of `pr`,
   `review`, `comment`, `ci`) become `github/REPO`, `github.KIND.ACTION`,
   the body everything after `github-events: `, signed `github-events`.
-- **chat.wisp** (`127.0.0.1:7804`): see field/SPEC-chat.md.
+- **chat.wisp** (`127.0.0.1:7804`): see field/docs/SPEC-chat.md.
 
 ## 12. Deployment (informative)
 
