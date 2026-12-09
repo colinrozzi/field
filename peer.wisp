@@ -1,4 +1,4 @@
-; peer.wisp — one store following another (see field/DESIGN.md). Runs in its own
+; peer.wisp — one store following another (see field/docs/DESIGN.md). Runs in its own
 ; session, so blocking on the network holds up nothing but this follower.
 ;
 ; Each pull: ask the remote store for the page after our cursor, admit the

@@ -1,6 +1,6 @@
 # Identity test vectors
 
-Each file is one case for an identity reader (field/SPEC-id.md). The events
+Each file is one case for an identity reader (field/docs/SPEC-id.md). The events
 and their format are the chat vectors' (../chat/README.md), in scope
 `id/<name>`, each with its own `author`. `registrars` are the keys the
 node's rules list for `id/`. Feed each event, in array order, to the model.

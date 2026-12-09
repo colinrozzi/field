@@ -6,7 +6,7 @@ cycle (0095): review. The design was agreed with tova in the chat branch
 and records each push (field/SPEC-git.md). Step 3 (0154, beck) posts checks.
 
 A **pull request** asks to merge a branch of a repo on server3 into its base
-branch. It is a chat branch, the way a ticket is (field/CHAT.md): its state
+branch. It is a chat branch, the way a ticket is (field/docs/CHAT.md): its state
 says what it is, its messages are the discussion, and an approval is a
 signed event. Approvers are listed **per repo** in the rules, and nothing
 else can approve. Readers: `lib/chat` (the `pr` verbs) and

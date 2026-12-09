@@ -1,5 +1,5 @@
 {
-  description = "field: the node and its peer as packages a host installs (0307; package/, SPEC-node.md)";
+  description = "field: the node and its peer as packages a host installs (0307; package/, docs/SPEC-node.md)";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 

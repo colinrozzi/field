@@ -1,4 +1,4 @@
-; idmodel.wisp — identities (field/SPEC-id.md): each name's keys, kept in
+; idmodel.wisp — identities (field/docs/SPEC-id.md): each name's keys, kept in
 ; files so the node (store.wisp) can check authors as it admits events. It
 ; passes field/vectors/id/ (field/vectors/id/run). Feed it each id.* event in
 ; scope id/<name>, in the node's seen chain order, once, with the keys the

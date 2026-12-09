@@ -1,5 +1,5 @@
 ; store.wisp — a field store: one per machine, in its own session (see
-; field/DESIGN.md). This is the core: events on disk, admission, the seen
+; field/docs/DESIGN.md). This is the core: events on disk, admission, the seen
 ; chain, following. server.wisp puts it on TCP, peer.wisp follows other stores.
 ;
 ; An author is an ed25519 public key. Keys live in the daemon ([keys] dir in its
@@ -16,7 +16,7 @@
 ;                              leaves these, and field-start records them
 ;   field/subs                 subscribers: "<actor> <scope> <kind prefix>" lines
 ;   field/node                 this node's name (its key's name)
-;   field/ids/<name>/...       identities (field/SPEC-id.md, idmodel.wisp), kept as
+;   field/ids/<name>/...       identities (field/docs/SPEC-id.md, idmodel.wisp), kept as
 ;                              id.* events are admitted
 ;   field/blobs/ab/cdef...     a blob: the bytes whose sha256 is abcdef... (SPEC-node 7.1)
 ;   field/scope-index/...      the seen entries by scope (see "the scope index")

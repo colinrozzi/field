@@ -1,6 +1,6 @@
 # Document test vectors
 
-Each file is one case for a document reader (field/SPEC-doc.md). The events
+Each file is one case for a document reader (field/docs/SPEC-doc.md). The events
 and their format are the chat vectors' (../chat/README.md): feed each one to
 the chat model and then the document model, in array order. `make` writes
 the files from the cases in it; edit those, not the JSON. `run` checks
@@ -10,7 +10,7 @@ field/docmodel.wisp; `lib/chat-vectors doc` checks lib/chat.
 
 | key | meaning |
 |---|---|
-| `docs` | the complete list of `[name, title, status]`, by name: a branch, or `doc/<D>` for a document in its own scope (field/SPEC-group.md 6) |
+| `docs` | the complete list of `[name, title, status]`, by name: a branch, or `doc/<D>` for a document in its own scope (field/docs/SPEC-group.md 6) |
 | `sections` | `{name: [[sec, heads, removed], ...]}`: the document's sections in order, each with its heads (newest first) and whether it is removed |
 | `edits` | `{id: {field: value}}`. Fields: `b`, `sec`, `from`, `title`, `after`, `text` |
 | `no_edits` | ids that must not be edits |

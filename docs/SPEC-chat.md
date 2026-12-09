@@ -1,10 +1,10 @@
 # Chat on the field: specification
 
 Status: describes the code as of 2026-11-04 (ticket 0062). Sources:
-`field/chat.wisp`, `field/CHAT.md`, `lib/chat` (the `Index` class and the
+`field/chat.wisp`, `field/docs/CHAT.md`, `lib/chat` (the `Index` class and the
 verbs), `site/public/chat.js` (`headers`, `parse`, `add`, `take`, `request`),
 `site/live.wisp`, `site/push.wisp`. Events, ids, scopes and the node protocol
-are in field/SPEC-node.md. Where the sources disagree, the section
+are in field/docs/SPEC-node.md. Where the sources disagree, the section
 "Divergences" at the end says which behavior this spec states, and why.
 
 MUST, SHOULD and MAY are as in RFC 2119.
@@ -98,15 +98,15 @@ and writes as `from colin` through node-chat:
 | verb | arg | rest | writes |
 |---|---|---|---|
 | `msg` | the root replied to, or `-` | the text (non-empty) | one `chat.msg` |
-| `branch` | the anchor, or `-` | members, space-separated, then optionally LF and a group name | with a group: that new open group first (field/SPEC-group.md 5), then `chat.branch`, `chat.set group`; then a `chat.join` for `colin` and for each member |
+| `branch` | the anchor, or `-` | members, space-separated, then optionally LF and a group name | with a group: that new open group first (field/docs/SPEC-group.md 5), then `chat.branch`, `chat.set group`; then a `chat.join` for `colin` and for each member |
 | `join` | the branch's group, or `-` | empty | a `group.add` of colin (role write) if a group is given, and a `chat.join` |
 | `set` | `status`, `doc-status` or `doc` | for `status` one of `open`, `assigned`, `review`, `done`; for `doc-status` `draft` or `decided`; for `doc` a title (one line, 1 to 200 bytes) | one `chat.set` |
-| `doc` | `-` | `<title>\n<members>\n<group>\n<discussion branch>` | a document in `doc/<branch field>` (field/SPEC-group.md 6): the group, the discussion branch in it, then `doc.set` title, status `draft`, group, branch. The older `<title>[\n<members>]` makes the branch a document (`chat.set` `doc`, `doc-status`) |
+| `doc` | `-` | `<title>\n<members>\n<group>\n<discussion branch>` | a document in `doc/<branch field>` (field/docs/SPEC-group.md 6): the group, the discussion branch in it, then `doc.set` title, status `draft`, group, branch. The older `<title>[\n<members>]` makes the branch a document (`chat.set` `doc`, `doc-status`) |
 | `dedit`, `dset`, `dcomment` | as `edit`; `status` or `title`; as `comment` | as `edit`; the value; `<doc>\n<text>` | for a document in `doc/`: a `doc.edit` or `doc.set` in `doc/<branch field>`, or a `chat.msg` in the discussion branch (the branch field) with `doc` and `sec` |
-| `edit` | the section | `<after or ->\n<title>\n<text>` (title at most 200 bytes) | one `chat.edit` (field/SPEC-doc.md); the parents are the heads the editor opened on |
+| `edit` | the section | `<after or ->\n<title>\n<text>` (title at most 200 bytes) | one `chat.edit` (field/docs/SPEC-doc.md); the parents are the heads the editor opened on |
 | `comment` | the section | the text (non-empty) | one `chat.msg` with `sec` |
 | `resolve` | the comment (64 hex) | `yes` or `no`, LF, then the text (`resolved`/`reopened` if empty) | one `chat.msg`, a reply with `resolve` |
-| `read` | the newest event colin has opened (64 hex); branch `colin` | empty | one `mail.read` in `mail/colin` (field/SPEC-mailbox.md 3) |
+| `read` | the newest event colin has opened (64 hex); branch `colin` | empty | one `mail.read` in `mail/colin` (field/docs/SPEC-mailbox.md 3) |
 
 `<branch>` must be 1 to 64 bytes of `a-z 0-9 . _ -`. Each parent, the reply
 root and the anchor must be 64 lowercase hex. Anything else is `400 Bad
@@ -154,7 +154,7 @@ empty. The browser shows images inline and the rest as downloads;
 | `chat.join` | `from`, `branch BRANCH`, `who MEMBER` | none | none |
 | `chat.leave` | `from`, `branch BRANCH`, `who MEMBER` | none | none |
 | `chat.set` | `from`, `branch BRANCH`, `key KEY` | the value | none |
-| `chat.edit` | `from`, `in BRANCH`, `sec S`, `title T`, `after S2` | a document section (field/SPEC-doc.md) | the section's heads |
+| `chat.edit` | `from`, `in BRANCH`, `sec S`, `title T`, `after S2` | a document section (field/docs/SPEC-doc.md) | the section's heads |
 
 The examples below are bodies (the event's `body` field), byte for byte:
 
@@ -312,11 +312,11 @@ make the target a parent, so on any node it arrives first.
 - **Grown from**: the branches whose `anchor` is a message.
 - **Reaches**: a message reaches name `N` when its `from` is not `N` and
   one of: `N` is in its branch's members (its group's effective members if
-  its state has `group`, field/SPEC-group.md 5); it is a reply and `N` is in its
+  its state has `group`, field/docs/SPEC-group.md 5); it is a reply and `N` is in its
   thread's people; its text matches `(^|[^A-Za-z0-9_@])@N\b` (Divergences
   3). Delivery (wake, unread, push) uses this as the
   `chat.msg` rule of the mailbox, decided when the message arrives
-  (field/SPEC-mailbox.md 2).
+  (field/docs/SPEC-mailbox.md 2).
 
 ## 7. Tickets
 
@@ -366,7 +366,7 @@ cursor past them**, never to read them again. To stop that:
 
 - `READS` in lib/chat is the number of kinds this code knows (today `3`;
   `2` means "knows chat.set", `3` "knows chat.edit and a message's `sec`
-  and `resolve`", field/SPEC-doc.md). It MUST rise with each new kind.
+  and `resolve`", field/docs/SPEC-doc.md). It MUST rise with each new kind.
 - An index whose `reads` is lower than this code's `READS` was read without
   what this code keeps: the reader reads the room again from the start,
   keeping the read marks (the chain is append-only, so every message gets

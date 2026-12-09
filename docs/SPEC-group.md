@@ -5,7 +5,7 @@ branch). Step 2 of the design document `identity-groups-mailbox`.
 
 A **group** is a set of members, each with a role, changed by events in its
 own scope. Chat branches and documents point to a group instead of keeping
-their own member lists. The mailbox (field/SPEC-mailbox.md) resolves a group
+their own member lists. The mailbox (field/docs/SPEC-mailbox.md) resolves a group
 to its members. Groups hold names and roles only. Access (sealing 0056, node
 write rules) is built on groups later; nothing here enforces read or write.
 

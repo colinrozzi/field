@@ -1,6 +1,6 @@
 # Group test vectors
 
-Each file is one case for a group reader (field/SPEC-group.md). The events
+Each file is one case for a group reader (field/docs/SPEC-group.md). The events
 and their format are the chat vectors' (../chat/README.md), from any scope:
 feed each one, in array order, to the chat model, the group model and the
 mailbox. `make` writes the files from the cases in it; edit those, not the

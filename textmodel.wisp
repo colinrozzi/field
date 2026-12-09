@@ -1,6 +1,6 @@
 ; NOT CORE (0268): a service or its reader, not the field's core library (event format, store,
 ; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
-; textmodel.wisp — live text on the field (field/SPEC-text.md): Fugue on doc.ops
+; textmodel.wisp — live text on the field (field/docs/SPEC-text.md): Fugue on doc.ops
 ; events. Pure: no files, no network; docs.wisp keeps the models and talks to
 ; the store. It passes field/vectors/text/ (field/vectors/text/run).
 ;

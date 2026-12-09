@@ -1,6 +1,6 @@
 ; NOT CORE (0268): a service or its reader, not the field's core library (event format, store,
 ; protocol, peer, gate, rules, client). It keeps working here and moves out with its service later.
-; mailmodel.wisp — the mailbox of field/SPEC-mailbox.md, kept in files so a
+; mailmodel.wisp — the mailbox of field/docs/SPEC-mailbox.md, kept in files so a
 ; long-running reader (site/push.wisp) can add one event at a time. It
 ; passes field/vectors/mail/ (field/vectors/mail/run). Feed it every event in
 ; the node's seen chain order, once, from every scope; it keeps the chat
@@ -10,7 +10,7 @@
 ;                                      -> the names it is addressed to, or (list)
 ;
 ; and ask: mail-box, mail-unread, mail-mark, mail-members (a branch's members,
-; its group's if it has one: field/SPEC-group.md 5); mail-to gives a text's
+; its group's if it has one: field/docs/SPEC-group.md 5); mail-to gives a text's
 ; `to` names, a group/<g> word as its members (push.wisp pushes only chat.msg
 ; or an explicit to). It keeps groups (groupmodel.wisp) in <dir>/group. Under `dir`:
 ;

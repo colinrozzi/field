@@ -10,6 +10,15 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## unreleased
+
+- **The field's docs are in docs/** (0332, the first step of the agreed layout:
+  https://colinrozzi.com/personal/docs/field-layout). SPEC-node, SPEC-chat, SPEC-id, SPEC-group,
+  SPEC-mailbox, SPEC-doc, SPEC-text, DESIGN.md and CHAT.md moved to docs/, and every reference in
+  field follows (`field/docs/SPEC-node.md`). The top-level serve-field.wisp, which nothing loaded,
+  is gone; the README's example now uses desktop/serve-field.wisp. No code changes: nothing loads
+  these files. Experiment's references move in the same window (its PR with the pointer).
+
 ## v0.1.34 — 2026-12-08
 
 - **field-node.wasm has its store compiled** (ticket 0331; compiled Wisp M3, wisp v0.1.84). store

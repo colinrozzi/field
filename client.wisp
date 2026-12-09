@@ -1,5 +1,5 @@
 ; client.wisp — use the machine's field store from any session (see
-; field/DESIGN.md). Load with (require client "./client.wisp").
+; field/docs/DESIGN.md). Load with (require client "./client.wisp").
 ;
 ;   (field-post "github-events" "infra/github" "github.pr.merged" "body")
 ;   (field-post-to ADDR author scope kind body parents links)
