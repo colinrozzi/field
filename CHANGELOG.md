@@ -10,7 +10,7 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## Unreleased
+## v0.1.38 — 2026-12-09
 
 - **Fix: the desktop's node-peer starts again** (0325; lux found it): v0.1.37's
   `desktop/serve-peer.wisp` was 5,167 bytes, over the 4,096 a start file may be (it is read with
