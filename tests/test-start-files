@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# tests/test-start-files — each daemon start file (desktop/*.wisp, server3/*.wisp: a config's
+# `start =`) is at most 4,096 bytes. The daemon reads a start file with no base path, and wisp
+# refuses a longer source ("source exceeds input limit", evaluator.wisp:479), so the service
+# dies at start: v0.1.37's desktop/serve-peer.wisp (5,167 bytes) took the desktop's node-peer
+# down (0325). Modules they require may be 65,536; packages (*-package.wisp) load another way.
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); fails=0; n=0
+for f in "$H"/desktop/*.wisp "$H"/server3/*.wisp; do
+  n=$((n + 1)); size=$(wc -c < "$f")
+  [ "$size" -le 4096 ] || { echo "FAIL ${f#"$H"/} is $size bytes; a start file may be 4096 (move notes or code into a module)"; fails=$((fails + 1)); }
+done
+[ "$n" -gt 0 ] || { echo "FAIL no start files found"; fails=1; }
+echo "test-start-files: $([ "$fails" = 0 ] && echo "ok ($n start files)" || echo "$fails failed")"
+[ "$fails" = 0 ]

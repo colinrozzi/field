@@ -10,6 +10,16 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## Unreleased
+
+- **Fix: the desktop's node-peer starts again** (0325; lux found it): v0.1.37's
+  `desktop/serve-peer.wisp` was 5,167 bytes, over the 4,096 a start file may be (it is read with
+  no base path; wisp `evaluator.wisp:479`), so node-peer died at start and the desktop stopped
+  syncing with server3 and server2. Its comments moved to docs/DESIGN.md ("The desktop's peer");
+  the code is unchanged, and the file is 2,728 bytes.
+  tests/test-start-files keeps every daemon start file (desktop/, server3/) at 4,096 bytes or
+  less (tova).
+
 ## v0.1.37 — 2026-12-09
 
 - **The desktop also peers with server2** (0325; tova): `desktop/serve-peer.wisp` follows a list
