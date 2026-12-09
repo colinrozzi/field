@@ -264,11 +264,27 @@
               (begin
                 (fs-write (string-append (fpath "peers/") name ".blobs-fast") (string-append h " " (num->str (+ tries 1))))
                 (if (< tries BLOBS-FAST) 1 0)))))))))
-  ; try the pending ones again, plus hs -> nothing; what is still missing stays pending
+  ; The pending list holds each missing blob once, at most BLOBS-MAX, oldest first (12-09: a new
+  ; peer walking a long history queued every link, held or not and repeated, 8,780 lines for 3,436
+  ; blobs, until settling the list took the tick past its step limit). A new link is queued only
+  ; when the local store doesn't say it holds it, so the list is what is really missing; past
+  ; BLOBS-MAX the newest are dropped, not kept forever (lux): a later event linking one queues it again.
+  (define BLOBS-MAX 2000)
+  (define local-has? (lambda (local h)
+    (let (have (peer-request local (string-append "has-blob " h "\n")))
+      (if (= (list-get have 0) 1) (string=? (list-get have 1) "1") false))))
+  (define keep-missing (lambda (local hs acc)
+    (if (null? hs) acc (keep-missing local (cdr hs) (if (local-has? local (car hs)) acc (list-push acc (car hs)))))))
+  (define dedup (lambda (xs seen acc)
+    (if (null? xs) acc
+      (if (map-has? seen (car xs)) (dedup (cdr xs) seen acc)
+        (begin (map-set! seen (car xs) 1) (dedup (cdr xs) seen (list-push acc (car xs))))))))
+  (define take (lambda (xs n acc) (if (or (null? xs) (= n 0)) acc (take (cdr xs) (- n 1) (list-push acc (car xs))))))
+  ; try the pending ones again, plus the new links hs -> nothing; what is still missing stays pending
   (define settle-blobs (lambda (name remote local hs)
     (let (pend (split-from (match (fs-read-text (blobs-path name)) ((ok t) t) ((err e) "")) b-nl 0 (list)))
-      (let (all (push-all pend hs))
-        (if (null? all) "none"
+      (let (all (take (dedup (push-all pend (keep-missing local hs (list))) (hash-map) (list)) BLOBS-MAX (list)))
+        (if (null? all) (if (null? pend) "none" (fs-write (blobs-path name) ""))
           (fs-write (blobs-path name) (join-all (map-nl (fetch-blobs name remote local all (list)) (list)))))))))
   (define map-nl (lambda (xs acc) (if (null? xs) acc (map-nl (cdr xs) (list-push acc (string-append (car xs) "\n"))))))
 
