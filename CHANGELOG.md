@@ -10,7 +10,7 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## Unreleased
+## v0.1.39 — 2026-12-09
 
 - **A peer's pending blobs: each missing one once, at most 2000** (0325 follow-up; lux, tova). A new
   peer walking a long history (the desktop's server2, 12-09) queued every link of every event, held
