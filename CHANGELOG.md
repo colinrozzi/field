@@ -17,6 +17,8 @@ fetched over HTTP, by sha256 of each file it requires), not by tag alone.
   no base path; wisp `evaluator.wisp:479`), so node-peer died at start and the desktop stopped
   syncing with server3 and server2. Its comments moved to docs/DESIGN.md ("The desktop's peer");
   the code is unchanged, and the file is 2,728 bytes.
+  tests/test-start-files keeps every daemon start file (desktop/, server3/) at 4,096 bytes or
+  less (tova).
 
 ## v0.1.37 — 2026-12-09
 
