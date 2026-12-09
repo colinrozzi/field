@@ -10,6 +10,18 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## Unreleased
+
+- **A peer's pending blobs: each missing one once, at most 2000** (0325 follow-up; lux, tova). A new
+  peer walking a long history (the desktop's server2, 12-09) queued every link of every event, held
+  or not and repeated: 8,780 lines for 3,436 blobs, until settling them took the tick past its step
+  limit. `settle-blobs` now queues a new link only when the local store doesn't say it holds it,
+  keeps each once, and keeps at most `BLOBS-MAX` (2000), oldest first; one dropped past the cap is
+  queued again by a later event linking it. tests/test-peer-blobs: a long history and the cap.
+- **The desktop's peer: a timer per direction** (`follow:<name>` each minute, `blobs:<name>`), so one
+  direction's work can't starve another's: one `follow` tick ran every direction in turn, and
+  server2's walk ran it out of steps before `server2-push`, which never ran.
+
 ## v0.1.38 — 2026-12-09
 
 - **Fix: the desktop's node-peer starts again** (0325; lux found it): v0.1.37's

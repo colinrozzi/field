@@ -294,6 +294,11 @@ The notes from `field/desktop/serve-peer.wisp`, which stays under 4096 bytes (a 
 read with no base path, and the interpreter refuses more: wisp `evaluator.wisp:479`; it went
 over in v0.1.37 and the desktop's node-peer died until the next release).
 
+Each direction has its own timers: `follow:<name>` each minute and `blobs:<name>` while blobs are
+pending, so one direction's work can't take another's tick past the step limit. Until v0.1.39 one
+`follow` tick ran every direction in turn, and server2's first walk of its history (8,780 pending
+blob lines) ran that tick out of steps before it reached `server2-push`, which never ran.
+
 This machine and each peer's store, both directions, through the peer's gate (field/gate.wisp: TLS to its address, verified by CA for its name, then a challenge signed with this daemon's "desktop" key). The peers can't reach us, so this session does both: "server3" pulls server3's events into our store, and "server3-push" pulls our events into server3's store (peer-pull with the two ends swapped); server2 the same, since its gate opened (0325: server2.colinrozzi.com:7443, its key "desktop" in its gate-keys). Ticket 0051; before it, an SSH tunnel and a peer on each side. Since 0281 "server3-push" follows by subscription (peer-follow): a sub on our own door sends each event here as it is admitted, and each goes to server3 through the gate, so there is no watch or pull loop for that direction. Since server3 serves sub too (its door, theater#272's runtime 'children' scope), "server3" follows the same way.
 
 each peer: (in out gate), "in" pulling its events here, "out" pushing ours there

@@ -7,6 +7,10 @@
 #   - has-blob "0": at most 4 a pass are fetched and put, each whole and named by its sha256, the
 #     300 KB one too: 6 left, then 2, then none
 #   - has-blob "1": a pending blob the store holds is dropped without being fetched
+#   - a long history (12-09): three pull pages of events linking the same six blobs over and over,
+#     three held locally, three the remote can't give: each missing one is queued once, the held
+#     ones never (a new peer once queued 8,780 lines for 3,436 blobs)
+#   - the pending list is capped at 2000, oldest first
 #   tests/test-peer-blobs   (THEATER_REPL: a theater-repl with relative requires)
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
@@ -34,15 +38,21 @@ def reply(c, head, body): c.sendall(f"{head} {len(body)}\n".encode() + body)
 def note(f, h):
     with open(f"{T}/{f}", "a") as a: a.write(h + "\n")
 def remote(c, f, w):
-    if w[0] == b"pull": reply(c, "ok", b"- 0\n")
+    if w[0] == b"pull":
+        page = f"{T}/pages/{w[1].decode()}"
+        reply(c, "ok", open(page, "rb").read() if os.path.exists(page) else b"- 0\n")
     elif w[0] == b"blob":
-        h = w[1].decode(); note("fetched", h); reply(c, "ok", open(f"{T}/blobs/{h}", "rb").read())
+        h = w[1].decode(); note("fetched", h)
+        if os.path.exists(f"{T}/blobs/{h}"): reply(c, "ok", open(f"{T}/blobs/{h}", "rb").read())
+        else: reply(c, "err", b"no such blob")
     else: reply(c, "err", b"not here")
 def local(c, f, w):
     if w[0] == b"has-blob":
         m = open(f"{T}/has").read().strip()
         if m == "err": reply(c, "err", b"the node gave no answer")
+        elif m == "set": reply(c, "ok", b"1" if w[1].decode() in open(f"{T}/held").read().split() else b"0")
         else: reply(c, "ok", m.encode())
+    elif w[0] == b"admit": f.read(int(w[2])); reply(c, "ok", b"admitted")
     elif w[0] == b"put-blob":
         b = f.read(int(w[2])); h = hashlib.sha256(b).hexdigest()
         note("put", h if h == w[1].decode() else "BAD " + h); reply(c, "ok", w[1])
@@ -100,6 +110,30 @@ check("every put is whole and named by its sha256, the 300 KB one too", sorted(l
 open(pend, "w").write("".join(h + "\n" for h in blobs[:3])); open(f"{T}/has", "w").write("1")
 r = pull()
 check("has-blob 1: held blobs are dropped without being fetched", pending() == [] and len(fetched()) == 10, f"{r}; pending {len(pending())}; fetched {len(fetched())}")
+# a long history: pages "-" -> c1 -> c2, 40 events each, every event linking two of six blobs
+import hashlib
+hs = [hashlib.sha256(f"blob {i}".encode()).hexdigest() for i in range(6)]
+held, missing = hs[:3], hs[3:]
+open(f"{T}/held", "w").write("\n".join(held) + "\n"); open(f"{T}/has", "w").write("set")
+os.makedirs(f"{T}/pages", exist_ok=True)
+n = 0
+for page, (cur, more) in (("-", ("c1", 1)), ("c1", ("c2", 1)), ("c2", ("c3", 0))):
+    recs = b""
+    for k in range(40):
+        a, b = hs[n % 6], hs[(n + 1) % 6]; n += 1
+        text = f"link blob {a}\nlink blob {b}\nbody event {n}\n".encode()
+        file = b"sig s" + str(n).encode() + b"\n" + text
+        recs += f"e{n} field/test note {len(file)}\n".encode() + file
+    open(f"{T}/pages/{page}", "wb").write(f"{cur} {more}\n".encode() + recs)
+open(pend, "w").write(""); open(f"{T}/fetched", "w").write("")
+r = pull()
+check("a long history: each missing blob queued once, held ones never", pending() == missing, f"{r}; pending {pending()[:8]} ({len(pending())})")
+check("a long history: held blobs never fetched", not set(fetched()) & set(held), f"fetched {fetched()[:6]}")
+# the cap: 2500 distinct missing blobs pending -> the oldest 2000 kept
+many = [hashlib.sha256(f"many {i}".encode()).hexdigest() for i in range(2500)]
+open(pend, "w").write("".join(h + "\n" for h in many)); open(f"{T}/pages/c3", "wb").write(b"c3 0\n")
+r = pull()
+check("the pending list is capped at 2000, oldest first", pending() == many[:2000], f"{r}; pending {len(pending())}")
 sys.exit(1 if bad else 0)
 PY
 [ $? = 0 ] && echo "test-peer-blobs: ok" || { echo "test-peer-blobs: FAILED"; exit 1; }
