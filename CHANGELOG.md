@@ -10,7 +10,7 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## unreleased
+## v0.1.35 — 2026-12-08
 
 - **The field's docs are in docs/** (0332, the first step of the agreed layout:
   https://colinrozzi.com/personal/docs/field-layout). SPEC-node, SPEC-chat, SPEC-id, SPEC-group,
