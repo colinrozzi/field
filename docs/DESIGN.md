@@ -283,7 +283,8 @@ hello, sends a challenge, and joins the client to the store only if it signs
 is dropped by Theater's 10 s handshake deadline. server3 can't reach the
 desktop, so the desktop's `node-peer` runs both directions through the gate
 (`field/desktop/serve-peer.wisp`): `server3` pulls server3's events in,
-`server3-push` pulls ours out, each woken by a watch. Peer addresses of the
+`server3-push` pulls ours out, each woken by a watch; server2 the same through
+its gate (`server2` and `server2-push`, since 0325 opened it). Peer addresses of the
 form `tls:<server name>:<host:port>:<key>` dial through a gate (`peer-dial`).
 Measured over the internet: 0.3 s desktop to server3, 0.1 s back.
 

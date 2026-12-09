@@ -1,9 +1,10 @@
-; This machine and server3's store, both directions, through server3's gate
-; (field/gate.wisp: TLS to new.colinrozzi.com:7443, then a challenge signed
-; with this daemon's "desktop" key). server3 can't reach us, so this session
-; does both: "server3" pulls server3's events into our store, and
-; "server3-push" pulls our events into server3's store (peer-pull with the two
-; ends swapped). Ticket 0051; before it, an SSH tunnel and a peer on each side.
+; This machine and each peer's store, both directions, through the peer's gate
+; (field/gate.wisp: TLS to its address, verified by CA for its name, then a challenge signed
+; with this daemon's "desktop" key). The peers can't reach us, so this session does both:
+; "server3" pulls server3's events into our store, and "server3-push" pulls our events into
+; server3's store (peer-pull with the two ends swapped); server2 the same, since its gate
+; opened (0325: server2.colinrozzi.com:7443, its key "desktop" in its gate-keys). Ticket 0051;
+; before it, an SSH tunnel and a peer on each side.
 ; Since 0281 "server3-push" follows by subscription (peer-follow): a sub on our own door sends
 ; each event here as it is admitted, and each goes to server3 through the gate, so there is no
 ; watch or pull loop for that direction. Since server3 serves sub too
@@ -12,9 +13,10 @@
 (event-buffer 64)
 (fs-mkdir "field/peers")
 (define LOCAL "127.0.0.1:7800")
-(define GATE "tls:new.colinrozzi.com:new.colinrozzi.com:7443:desktop")
-(define IN "server3")
-(define OUT "server3-push")
+; each peer: (in out gate), "in" pulling its events here, "out" pushing ours there
+(define PEERS (list
+  (list "server3" "server3-push" "tls:new.colinrozzi.com:new.colinrozzi.com:7443:desktop")
+  (list "server2" "server2-push" "tls:server2.colinrozzi.com:server2.colinrozzi.com:7443:desktop")))
 ; scope prefixes we keep of what server3 shares, and that we send it; (list) = all
 (define WANTS (list))
 (define SENDS (list))
@@ -29,22 +31,32 @@
 (define follow (lambda (name remote local wants timer)
   (let (r (peer-follow-tick name remote local wants))
     (begin (if (= (pending? name) 1) (set-interval timer 3000) (clear-interval timer)) r))))
-(define follow-in (lambda () (follow IN GATE LOCAL WANTS "blobs-in")))
-(define follow-out (lambda () (follow OUT LOCAL GATE SENDS "blobs-out")))
+; a direction's fast blobs timer is "blobs:<its name>"
+(define follow-in (lambda (p) (follow (list-get p 0) (list-get p 2) LOCAL WANTS (string-append "blobs:" (list-get p 0)))))
+(define follow-out (lambda (p) (follow (list-get p 1) LOCAL (list-get p 2) SENDS (string-append "blobs:" (list-get p 1)))))
+(define each (lambda (f ps) (if (null? ps) "ok" (begin (f (car ps)) (each f (cdr ps))))))
 ; watches from before 0281, if a cursor file still names one
-(peer-unwatch IN)
-(peer-unwatch OUT)
+(each (lambda (p) (begin (peer-unwatch (list-get p 0)) (peer-unwatch (list-get p 1)))) PEERS)
 ; frames: each direction takes its own stream's, "other" for the rest
-(define on-data (lambda (e)
-  (let (r (peer-follow-data IN e)) (if (string=? r "other") (peer-follow-data OUT e) r))))
-(define on-close (lambda (e)
-  (let (r (peer-follow-closed IN e)) (if (string=? r "other") (peer-follow-closed OUT e) r))))
+(define first-taker (lambda (f e ps)
+  (if (null? ps) "other"
+    (let (r (f (list-get (car ps) 0) e))
+      (if (string=? r "other")
+        (let (r2 (f (list-get (car ps) 1) e)) (if (string=? r2 "other") (first-taker f e (cdr ps)) r2))
+        r)))))
+(define on-data (lambda (e) (first-taker peer-follow-data e PEERS)))
+(define on-close (lambda (e) (first-taker peer-follow-closed e PEERS)))
+; the timer's direction, or every direction on the minute
+(define tick-one (lambda (name ps)
+  (if (null? ps) "no such timer"
+    (let (p (car ps))
+      (if (string=? name (string-append "blobs:" (list-get p 0))) (follow-in p)
+        (if (string=? name (string-append "blobs:" (list-get p 1))) (follow-out p)
+          (tick-one name (cdr ps))))))))
 (define on-tick (lambda (name)
-  (if (string=? name "blobs-in") (follow-in)
-    (if (string=? name "blobs-out") (follow-out)
-      (begin (follow-in) (follow-out))))))
-(peer-follow IN GATE LOCAL WANTS)
-(peer-follow OUT LOCAL GATE SENDS)
+  (if (string=? name "follow") (each (lambda (p) (begin (follow-in p) (follow-out p))) PEERS)
+    (tick-one name PEERS))))
+(each (lambda (p) (begin (peer-follow (list-get p 0) (list-get p 2) LOCAL WANTS) (peer-follow (list-get p 1) LOCAL (list-get p 2) SENDS))) PEERS)
 (set-interval "follow" 60000)
 ; A receive that hears nothing for 20 s gives up (wisp #139), so a
 ; half-open connection can't hold this session (it held it 5 h on 2026-11-17):
