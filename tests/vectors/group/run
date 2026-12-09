@@ -2,9 +2,9 @@
 """Check field/groupmodel.wisp (through mailmodel.wisp, which keeps one)
 against the group vectors (README.md here).
 
-    field/vectors/group/run [CASE.json ...]
+    field/tests/vectors/group/run [CASE.json ...]
 
-Uses field/vectors/chat/run's private daemon (its own port and filesystem
+Uses field/tests/vectors/chat/run's private daemon (its own port and filesystem
 root; nothing touches the real node) and feeds each event to mail-add.
 """
 import importlib.machinery, importlib.util, json, re, sys

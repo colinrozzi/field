@@ -6,7 +6,7 @@ follow the spec's rules on a plain character tree; edit the cases there, not
 the JSON. Run it only under a memory cap (the shared daemon lives in the same
 cgroup until ticket 0128):
 
-    systemd-run --user --scope -p MemoryMax=4G field/vectors/text/make
+    systemd-run --user --scope -p MemoryMax=4G field/tests/vectors/text/make
 
 ## Events
 

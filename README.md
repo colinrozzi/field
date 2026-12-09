@@ -28,11 +28,11 @@ Written in [Wisp](https://github.com/colinrozzi/wisp), run as sessions of a
 | `idmodel.wisp` | identities: each name's keys; docs/SPEC-id.md (the node checks authors with it) |
 | `groupmodel.wisp` | groups: members with roles, nested; docs/SPEC-group.md (mailmodel.wisp keeps one) |
 | `feed.wisp` | turns outside reports (GitHub, agent status) into events |
-| `vectors/chat/` | chat test vectors, and `run`, which checks `chatmodel.wisp` against them on a throwaway daemon |
-| `vectors/doc/` | document test vectors (`make` writes them), and `run` for `docmodel.wisp` |
-| `vectors/mail/` | mailbox test vectors (`make` writes them), and `run` for `mailmodel.wisp` |
-| `vectors/id/` | identity test vectors (`make` writes them), and `run` for `idmodel.wisp` |
-| `vectors/group/` | group test vectors (`make` writes them), and `run` for `groupmodel.wisp` and `mailmodel.wisp` |
+| `tests/vectors/chat/` | chat test vectors, and `run`, which checks `chatmodel.wisp` against them on a throwaway daemon |
+| `tests/vectors/doc/` | document test vectors (`make` writes them), and `run` for `docmodel.wisp` |
+| `tests/vectors/mail/` | mailbox test vectors (`make` writes them), and `run` for `mailmodel.wisp` |
+| `tests/vectors/id/` | identity test vectors (`make` writes them), and `run` for `idmodel.wisp` |
+| `tests/vectors/group/` | group test vectors (`make` writes them), and `run` for `groupmodel.wisp` and `mailmodel.wisp` |
 | `rules` | which keys may write which scopes |
 | `desktop/`, `server3/` | the start files of a two-node deployment: a desktop that syncs both ways through a server's gate |
 
@@ -53,7 +53,7 @@ it before anything off the machine can reach it.
 ## Checking a reader
 
 ```
-vectors/chat/run
+tests/vectors/chat/run
 ```
 
 Starts its own daemon on a free port with a temporary root, so it never

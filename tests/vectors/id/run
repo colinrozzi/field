@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Check field/idmodel.wisp against the identity vectors (README.md here).
 
-    field/vectors/id/run [CASE.json ...]
+    field/tests/vectors/id/run [CASE.json ...]
 
-Uses field/vectors/chat/run's private daemon (its own port and filesystem
+Uses field/tests/vectors/chat/run's private daemon (its own port and filesystem
 root; nothing touches the real node).
 """
 import importlib.machinery, importlib.util, json, re, sys

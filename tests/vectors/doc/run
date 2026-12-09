@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Check field/docmodel.wisp against the document vectors (README.md here).
 
-    field/vectors/doc/run [CASE.json ...]
+    field/tests/vectors/doc/run [CASE.json ...]
 
-Uses field/vectors/chat/run's private daemon (its own port and filesystem
+Uses field/tests/vectors/chat/run's private daemon (its own port and filesystem
 root; nothing touches the real node), feeds each event to chat-add and then
 doc-add, and asks the model for each fact in `expect`.
 """

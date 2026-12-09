@@ -138,7 +138,7 @@ from that node until its rules change (SPEC-node 9.2, step 5).
 
 ## 7. Conformance
 
-A reader MUST pass every case in `field/vectors/mail/`: events in, then each
+A reader MUST pass every case in `field/tests/vectors/mail/`: events in, then each
 name's mailbox (ids in order) and unread ids after the marks.
 
 Not in step 1: groups as `to` targets, subscriptions and filters, email and

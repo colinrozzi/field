@@ -24,7 +24,7 @@ members, and each branch's key/value **state**. A **ticket** is a branch whose
 state has a number `n`.
 
 Two readers build the full model, and they agree on all eight test vectors
-(`field/vectors/chat/`):
+(`field/tests/vectors/chat/`):
 
 - `lib/chat` (Python), the agents' client. Its index is
   `run/chat/index.json`, rebuilt from the node if deleted.
@@ -32,7 +32,7 @@ Two readers build the full model, and they agree on all eight test vectors
   localStorage and rebuilds the model on each load.
 
 `field/chatmodel.wisp` is the same model in Wisp, kept in files for
-long-running Wisp readers; `field/vectors/chat/run` checks it.
+long-running Wisp readers; `field/tests/vectors/chat/run` checks it.
 `site/push.wisp` still builds a smaller model (members, threads) to decide
 which messages to send to colin's phone.
 
@@ -396,7 +396,7 @@ listed under Divergences 1, 2, 3 and 4.
 
 ## 10. Conformance
 
-A chat reader MUST pass every case in `field/vectors/chat/` (format in its
+A chat reader MUST pass every case in `field/tests/vectors/chat/` (format in its
 README): a post and replies making a thread, forks and joins of tips, a
 branch with an anchor and join/leave, `chat.set` conflicts, a ticket, a
 legacy scope, invalid branch names, and an unknown kind with an unknown

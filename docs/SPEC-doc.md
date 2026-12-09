@@ -8,7 +8,7 @@ first one is the theater permissions policy (branch `theater-permissions`).
 Documents are a reading of chat events (field/docs/SPEC-chat.md), plus one new
 kind, `chat.edit`. Everything is in scope `chat/main`, signed by node-chat
 like any chat event. Readers: `field/docmodel.wisp` (with the vectors in
-`field/vectors/doc/`), `lib/chat` (the `doc` verbs) and `site/public/chat.js`
+`field/tests/vectors/doc/`), `lib/chat` (the `doc` verbs) and `site/public/chat.js`
 (`/personal/docs`).
 
 **Since ticket 0074** a new document lives in its own scope, `doc/<D>`, with a
@@ -105,8 +105,8 @@ first edit's counts). A resolve MUST be a reply to the comment itself.
 
 ## 4. Conformance
 
-A reader MUST pass every case in `field/vectors/doc/` (format in its README;
-`field/vectors/doc/run` checks docmodel.wisp, `lib/chat-vectors` lib/chat).
+A reader MUST pass every case in `field/tests/vectors/doc/` (format in its README;
+`field/tests/vectors/doc/run` checks docmodel.wisp, `lib/chat-vectors` lib/chat).
 
 ## 5. Text, links and the wiki
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write the mailbox vectors (README.md here) from the cases below.
 
-    field/vectors/mail/make
+    field/tests/vectors/mail/make
 
 Each case is a list of events and what must hold after reading them in
 that order.
