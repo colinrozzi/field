@@ -288,6 +288,30 @@ its gate (`server2` and `server2-push`, since 0325 opened it). Peer addresses of
 form `tls:<server name>:<host:port>:<key>` dial through a gate (`peer-dial`).
 Measured over the internet: 0.3 s desktop to server3, 0.1 s back.
 
+### The desktop's peer
+
+The notes from `field/desktop/serve-peer.wisp`, which stays under 4096 bytes (a start file is
+read with no base path, and the interpreter refuses more: wisp `evaluator.wisp:479`; it went
+over in v0.1.37 and the desktop's node-peer died until the next release).
+
+This machine and each peer's store, both directions, through the peer's gate (field/gate.wisp: TLS to its address, verified by CA for its name, then a challenge signed with this daemon's "desktop" key). The peers can't reach us, so this session does both: "server3" pulls server3's events into our store, and "server3-push" pulls our events into server3's store (peer-pull with the two ends swapped); server2 the same, since its gate opened (0325: server2.colinrozzi.com:7443, its key "desktop" in its gate-keys). Ticket 0051; before it, an SSH tunnel and a peer on each side. Since 0281 "server3-push" follows by subscription (peer-follow): a sub on our own door sends each event here as it is admitted, and each goes to server3 through the gate, so there is no watch or pull loop for that direction. Since server3 serves sub too (its door, theater#272's runtime 'children' scope), "server3" follows the same way.
+
+each peer: (in out gate), "in" pulling its events here, "out" pushing ours there
+
+scope prefixes we keep of what server3 shares, and that we send it; (list) = all
+
+Both directions follow by subscription (peer-follow, 0281): "server3" a sub on server3's door through the gate, admitting here; "server3-push" a sub on our own door, admitting into server3 through the gate. The minute tick resubscribes a closed stream, copies pending blobs and retries refusals. While a blob an admitted event links couldn't be copied, its direction's blobs timer ticks every 3 s, for a while after the pending list last changed (peer-blobs-fast?), so a deploy's bundle doesn't wait for the minute tick (11-24: pages v41 waited 2 minutes for its bundle), and a link to a blob nobody has costs nothing.
+
+a direction's fast blobs timer is "blobs:<its name>"
+
+watches from before 0281, if a cursor file still names one
+
+frames: each direction takes its own stream's, "other" for the rest
+
+the timer's direction, or every direction on the minute
+
+A receive that hears nothing for 20 s gives up (wisp #139), so a half-open connection can't hold this session (it held it 5 h on 2026-11-17): the pull says it failed and the next tick tries again from the cursor. Only on a daemon that has the verb (its tcp help names it). 20 s, not 2 minutes (2026-11-24): theater's send doesn't flush, so the tail of a big put-blob through the TLS gate can sit unsent until the connection closes, and the node's reply then only comes after this timeout; the retry finds the blob there. Until theater flushes, this bound is the wait. The timeout is the whole daemon's (theater keeps it on state every actor shares), and nothing on the desktop waits on a pull read anywhere near 20 s (the hub's one-line replies, the supervisor's checks, the field clients).
+
 When store A follows B's chain, each `seen` event from B names ids. A fetches the ones it lacks and wants, admits them (B's chain is in
 topological order, so parents come first), and records them in **its own**
 `seen` chain. B, following A, sees ids it already holds and fetches nothing,
