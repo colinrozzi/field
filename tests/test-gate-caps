@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# tests/test-gate-caps — the gate's connection caps (ticket 0342, lux): per source host and in all,
+# a client over either closed at once, so a flood can't take the descriptors the node needs. One
+# daemon runs node n (its door on loopback) and its gate, serving TLS as in tests/test-gate.
+#   - one source opening more than MAX-PER-SOURCE (8) is refused past it; another source still
+#     gets through the handshake
+#   - the slots come back: when its clients close, and when Theater drops a client that never
+#     finished TLS (its 10 s deadline)
+#   - at MAX-CLIENTS (256, from 32 sources) the next client is refused, and the node's loopback
+#     door still answers
+# Sources are loopback addresses 127.0.x.y (Linux routes all of 127/8 to lo).
+#   tests/test-gate-caps   (THEATER_REPL: v0.1.88+, for tcp-peer; openssl on PATH)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+command -v openssl >/dev/null || { echo "test-gate-caps: needs openssl"; exit 2; }
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; rm -rf "${T:?}"' EXIT
+mkdir -p "$T/tls"
+( cd "$T/tls" && {
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 2 -subj "/CN=field test CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+  openssl req -newkey rsa:2048 -nodes -keyout key.pem -out srv.csr -subj "/CN=localhost"
+  printf 'subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > ext
+  openssl x509 -req -in srv.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out cert.pem -days 2 -extfile ext
+} >/dev/null 2>&1 ) || { echo "test-gate-caps: openssl couldn't make the test certificates"; exit 2; }
+mkdir -p "$T/root/vendor/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n[tcp.server_tls]\ncert = "%s"\nkey = "%s"\n' \
+  "$T/root" "$T/keys" "$T/tls/cert.pem" "$T/tls/key.pem" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+start() {   # start NAME DIR FORMS: a session whose store directory is DIR, running FORMS
+  local s; s=$("$TR" -p "$P" new "$1")
+  printf '(require paths "vendor/field/paths.wisp")\n(field-dir-set! "%s")\n(event-buffer 64)\n%s\n' "$2" "$3" | "$TR" -p "$P" eval "$s" - >/dev/null 2>&1
+  echo "$s"; }
+waitport() { for i in $(seq 1 40); do ss -ltn | grep -q ":$1 " && return; sleep 0.25; done; }
+N=$(free); G=$(free)
+start node-n n "$("$H/tests/node-start" x "$N" "$T/root")" >/dev/null; waitport "$N"
+K=$("$TR" -p "$P" new keys)
+key() { "$TR" -p "$P" eval "$K" "(match (key-public \"$1\") ((ok p) p) ((err e) (match (key-new \"$1\") ((ok p) p) ((err x) \"\"))))" | tr -d '"'; }
+key gatekey >/dev/null
+mkdir -p "$T/root/n"; printf 'peerkey %s\n' "$(key peerkey)" > "$T/root/n/gate-keys"
+start gate n "(require gate \"vendor/field/gate.wisp\")
+(define on-connection (lambda (cid) (gate-connection cid)))
+(define on-close (lambda (e) (gate-closed e)))
+(define on-data (lambda (e) (gate-data \"gatekey\" \"127.0.0.1:$N\" e)))
+(gate-serve \"127.0.0.1:$G\")" >/dev/null; waitport "$G"
+python3 -I - "$TR" "$P" "$K" "$N" "$G" "$T/tls/ca.pem" <<'PY'
+import select, socket, ssl, subprocess, sys, time
+TR, P, K, N, G, CA = sys.argv[1:]
+bad = []
+def check(name, cond, info=""):
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"  ({info!r})"[:300]))
+    if not cond: bad.append(name)
+def sign(text):
+    r = subprocess.run([TR, "-p", P, "eval", K, f'(match (sign "peerkey" "{text}") ((ok v) v) ((err e) e))'], capture_output=True, text=True)
+    return r.stdout.strip().strip('"')
+def conn(src):
+    s = socket.socket(); s.bind((src, 0)); s.settimeout(5); s.connect(("127.0.0.1", int(G))); return s
+def refused(s, wait=1.5):
+    # closed by the gate at once: EOF (or a reset) within the wait; a counted one stays open
+    s.settimeout(wait)
+    try: return s.recv(10) == b""
+    except socket.timeout: return False
+    except OSError: return True
+def handshake(src):
+    try:
+        t = ssl.create_default_context(cafile=CA).wrap_socket(conn(src), server_hostname="localhost")
+        t.settimeout(10); t.sendall(b"hello\n")
+        ch = t.recv(200)
+        if not ch.startswith(b"challenge "): return b"no challenge: " + ch
+        t.sendall(f"auth peerkey {sign('field-gate ' + ch.split()[1].decode())}\n".encode())
+        r = t.recv(10); t.close(); return r
+    except OSError as e: return repr(e).encode()
+def door():
+    c = socket.create_connection(("127.0.0.1", int(N)), timeout=5); c.sendall(b"head\n")
+    r = c.recv(100); c.close(); return r
+
+check("a client gets through the handshake", handshake("127.0.0.1") == b"ok\n")
+held = [conn("127.0.0.1") for _ in range(8)]
+time.sleep(1)
+check("one source: 8 clients are let in", not any(refused(s, 0.2) for s in held))
+check("its 9th is closed at once", refused(conn("127.0.0.1")))
+check("another source still gets through the handshake", handshake("127.0.0.2") == b"ok\n")
+for s in held: s.close()
+time.sleep(1)
+check("when they close, the source's slots come back", handshake("127.0.0.1") == b"ok\n")
+
+# slots held by clients that never finish TLS come back at Theater's 10 s deadline
+held = [conn("127.0.0.3") for _ in range(8)]
+time.sleep(0.5)
+check("8 silent clients from one source hold its slots", refused(conn("127.0.0.3")))
+time.sleep(12)
+check("after the TLS deadline drops them, the source gets through again", handshake("127.0.0.3") == b"ok\n")
+for s in held: s.close()
+
+# the total, 32 sources x 8, all within Theater's 10 s TLS deadline (which would free the slots):
+# the clients are checked together (select: a closed one reads as ready), not one after another
+flood = [conn(f"127.0.1.{i}") for i in range(1, 33) for _ in range(8)]
+# Theater hands each accepted connection on from a task of its own, so on-connection needn't come
+# in connect order: the 257th comes once the 256 have been counted
+time.sleep(1.5)
+extra = conn("127.0.2.1")
+ready, _, _ = select.select(flood + [extra], [], [], 1.5)
+check("256 clients from 32 sources are let in", not any(s in ready for s in flood), sum(s in ready for s in flood))
+check("the 257th, from a new source, is closed at once", extra in ready and refused(extra, 0.1))
+r = door()
+check("the node's loopback door still answers", r.startswith(b"ok "), r)
+for s in flood: s.close()
+time.sleep(1)
+check("when they close, the gate lets a client in again", handshake("127.0.2.2") == b"ok\n")
+sys.exit(1 if bad else 0)
+PY
+[ $? = 0 ] && echo "test-gate-caps: ok" || { echo "test-gate-caps: FAILED"; exit 1; }

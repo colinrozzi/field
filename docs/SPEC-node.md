@@ -742,7 +742,33 @@ or `down <client cid>` (the node side of a join). When either side closes,
 the gate closes the other. The gate clears `field/gate/` when it starts.
 
 There is no deadline after TLS: a client that never sends hello or auth
-holds its connection open.
+holds its connection open (and its slot, 10.4).
+
+### 10.4 Caps
+
+The gate counts its clients, per source host (the connection's peer address
+up to its last `:`) and in all, and closes one over either cap as soon as it
+connects: before TLS, with no state file and no reply (0342, lux).
+
+- **MAX-PER-SOURCE** 8 clients at once from one host: a peer holds a few
+  (its streams and a pull each way).
+- **MAX-CLIENTS** 256 at once. A joined client holds two descriptors (it and
+  its node connection), so 512, under a process's 1024 with the node's door
+  and the rest of the daemon beside them. Without the cap, each client that
+  hadn't finished TLS held a descriptor for up to 10 s, so about 100
+  connections a second filled them and stopped the node's own listener too.
+- A slot comes back once, whichever way the client goes: it closes, the gate
+  drops it (TLS failed, a failed auth, Theater's TLS deadline), a relay fails,
+  or the node side of its join closes. Node-side connections are not counted.
+- The cost, by design: a flood that fills MAX-CLIENTS keeps real peers out
+  while it lasts. The node and the daemon stay up, and peers get in again on
+  their next retry.
+- Theater's tcp `max_connections` does not do this: it limits `connect`, not
+  accepts (theater-handler-tcp lib.rs:794, 1715).
+- The gates listen on IPv4. A gate on IPv6 should count per /64, not per
+  address, since one host holds a whole /64.
+
+`tests/test-gate-caps` checks each.
 
 ## 11. Producers on the node (informative)
 
