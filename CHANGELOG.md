@@ -10,7 +10,7 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
-## Unreleased
+## v0.1.42 — 2026-12-10
 
 - **Fix: the package's door and forwarders no longer hold the node's filesystem** (0337; fern found
   it on field-node, lux confirmed). Their package-mode manifests had no filesystem block, and a
