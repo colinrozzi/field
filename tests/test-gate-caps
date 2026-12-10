@@ -72,9 +72,10 @@ def handshake(src):
         r = t.recv(10); t.close(); return r
     except OSError as e: return repr(e).encode()
 # the gate gives slots back on close events, which come in their own time (and slower on a busy
-# runner): a handshake that should get through is tried again for up to 10 s
+# runner): a handshake that should get through is tried again for up to 5 s, under Theater's 10 s
+# TLS deadline, so a slot given back only when that deadline drops the connection still fails (lux)
 def eventually(f):
-    for i in range(10):
+    for i in range(5):
         r = f()
         if r == b"ok\n": return True
         time.sleep(1)
