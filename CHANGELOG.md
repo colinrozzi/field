@@ -10,6 +10,16 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## v0.1.41 — 2026-12-10
+
+- **The gate caps its connections, per source and in total** (0342; sorrel; lux): a connection is
+  counted in on-connection before any TLS work, by its source address (tcp-peer), and closed at once
+  over the per-source cap or the global cap (kept below the fd limit), so a flood of unauthenticated
+  clients can't exhaust the daemon's file descriptors and stop the node's own listener. Every exit
+  (a failed handshake, a failed challenge, a relay failure, a close) gives its slot back once. The
+  global cap's cost (a flood that fills it locks out real peers while it lasts) and the per-/64 rule
+  for an IPv6 gate are in docs/SPEC-node.md 10.4. Same code and tests as field-node PR 2.
+
 ## v0.1.40 — 2026-12-09
 
 - **field-node.wasm keeps a binary blob** (0334, fern): built with theater-repl v0.1.88 (wisp
