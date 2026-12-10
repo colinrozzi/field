@@ -57,10 +57,57 @@
       ((ok s) (sha256 s))
       ((err e) ""))))
 
-  (define drop (lambda (cid) (begin (forget cid) (tcp-close cid) "refused")))
+  ; ── caps (0342, lux) ─────────────────────────────────────────────────
+  ; Each client before it has proved itself holds a slot for up to Theater's 10 s TLS deadline, and a
+  ; joined one holds two descriptors (it and its node connection), so a flood could fill the
+  ; process's descriptors (1024 on server2) and stop the node's own listener, which shares them. So
+  ; the gate counts its clients, in all and per source host (tcp-peer), and closes one over either
+  ; cap at once: no TLS, no state file, nothing kept. Theater's max_connections doesn't help here:
+  ; it limits connect, not accept (theater-handler-tcp lib.rs:794, 1715).
+  ;   MAX-CLIENTS     clients at once: 2 x 256 descriptors, under 1024 with the node's door (128) and
+  ;                   the rest of the daemon beside them
+  ;   MAX-PER-SOURCE  clients at once from one host: a peer holds a few (its streams and a pull each
+  ;                   way); more is a flood or a bug
+  (define MAX-CLIENTS 256)
+  (define MAX-PER-SOURCE 8)
+  (define SRC (hash-map))       ; a counted client's cid -> its host
+  (define PER (hash-map))       ; host -> its clients now
+  (define TOTAL (vector 0))
+  (define count-of (lambda (h) (match (map-get PER h) ((some n) n) ((none) 0))))
+  ; "1.2.3.4:5678" or "[::1]:5678" -> what is before the last ":". The gates listen on IPv4 today;
+  ; one listening on IPv6 should count per /64, not per address, since one host holds a whole /64
+  ; and MAX-PER-SOURCE would then cap nothing (lux)
+  (define host-of (lambda (a i)
+    (if (< i 0) a (if (= (string-ref a i) 58) (substring a 0 i) (host-of a (- i 1))))))
+  ; a counted client gone: its slot back (once; node-side connections were never counted)
+  (define release (lambda (cid)
+    (match (map-get SRC cid)
+      ((none) 0)
+      ((some h)
+        (begin
+          (map-delete! SRC cid)
+          (vector-set! TOTAL 0 (- (vector-ref TOTAL 0) 1))
+          (if (< 1 (count-of h)) (map-set! PER h (- (count-of h) 1)) (map-delete! PER h)))))))
+  ; take a slot for cid -> "" or why not
+  (define take (lambda (cid)
+    (match (tcp-peer cid)
+      ((err e) "no source address")
+      ((ok a)
+        (let (h (host-of a (- (string-len a) 1)))
+          (if (<= MAX-CLIENTS (vector-ref TOTAL 0)) "the gate is full"
+            (if (<= MAX-PER-SOURCE (count-of h)) (string-append "too many from " h)
+              (begin
+                (map-set! SRC cid h) (map-set! PER h (+ (count-of h) 1))
+                (vector-set! TOTAL 0 (+ (vector-ref TOTAL 0) 1))
+                ""))))))))
 
-  ; A new client: queue the TLS upgrade; the challenge follows its hello.
+  (define drop (lambda (cid) (begin (forget cid) (release cid) (tcp-close cid) "refused")))
+
+  ; A new client: over a cap, closed at once; else queue the TLS upgrade; the challenge follows
+  ; its hello.
   (define gate-connection (lambda (cid)
+    (let (why (take cid))
+      (if (not (string=? why "")) (begin (tcp-close cid) (string-append "refused: " why))
     (begin
       (tcp-activate cid)
       ; push mode with the TLS upgrade queued first (Theater 0270): the read loop's first act is
@@ -70,7 +117,7 @@
       ; deadline: one silent client stalls every other, beck 12-03).
       (match (tcp-set-active cid "active-tls")
         ((err e) (drop cid))
-        ((ok x) (begin (fs-write (path cid) "tls") "upgrading"))))))
+        ((ok x) (begin (fs-write (path cid) "tls") "upgrading"))))))))
 
   (define challenge (lambda (me cid)
     (if (= (tcp-is-tls-now cid) 0) (drop cid)
@@ -110,7 +157,8 @@
   (define relay (lambda (cid o bytes tag)
     (match (tcp-send o bytes)
       ((ok x) tag)
-      ((err why) (begin (forget cid) (forget o) (tcp-close o) (tcp-close cid) (string-append "relay failed: " why))))))
+      ((err why) (begin (forget cid) (forget o) (release cid) (release o) (tcp-close o) (tcp-close cid)
+                        (string-append "relay failed: " why))))))
 
   (define gate-data (lambda (me store-addr e)
     (let (cid (car e))
@@ -134,8 +182,9 @@
       (let (st (state cid))
         (begin
           (forget cid)
+          (release cid)
           (if (has-prefix st "up ") (let (o (after-prefix st "up ")) (begin (forget o) (tcp-close o))) 0)
-          (if (has-prefix st "down ") (let (o (after-prefix st "down ")) (begin (forget o) (tcp-close o))) 0)
+          (if (has-prefix st "down ") (let (o (after-prefix st "down ")) (begin (forget o) (release o) (tcp-close o))) 0)
           "closed")))))
 
   (define clear (lambda (es)
