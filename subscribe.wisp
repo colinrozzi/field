@@ -143,15 +143,19 @@
       "[permission_policy.file_system]\ntype = \"restrict\"\n"
       "config = { read = true, write = false, allowed_paths = [\"/forwarder.wisp\"], write_paths = [], execute = false }\n"
       "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" (vector-ref EN 2) "\"]\n"
-      "[[handler]]\ntype = \"message-server\"\n"
+      ; messages from the node only ("sub", "seen"; 0281)
+      "[[handler]]\ntype = \"message-server\"\nsenders = [\"spawner\"]\n"
       "[[handler]]\ntype = \"timer\"\n"
       "[[handler]]\ntype = \"lifecycle\"\n"
       ; no signing key and no process: a child without a block keeps its spawner's grant, the
       ; node's (its store key; df, which the store runs before keeping a blob) (lux, 12-05)
       "[[handler]]\ntype = \"wisp-crypto\"\nkeys = []\n"
       "[[handler]]\ntype = \"process\"\nallowed_programs = []\nmax_processes = 0\n"
+      ; no runtime, stated (an absent policy grants none either: a control capability; 0337)
+      "[permission_policy.runtime]\ntype = \"disallow\"\n"
       "[[handler]]\ntype = \"filesystem\"\npath = \"" (vector-ref EN 5) "\"\n")))
-  ; package mode: the same grants, no filesystem at all (its sources are the package's own). keys = []
+  ; package mode: the same grants, no filesystem at all (its sources are the package's own; a policy
+  ; that allows no path, every grant stated: tests/test-children-grants). keys = []
   ; through the key handler (theater:simple/keys, wisp #178), where wisp-crypto is gone: an absent
   ; block means none there too, but each child states every capability (PLAN, lux); process is still
   ; inherited, so its block says max_processes = 0 (0307)
@@ -160,11 +164,16 @@
       "name = \"field-forwarder\"\nversion = \"0.1.0\"\npackage = \"" (vector-ref EN 9) "\"\n"
       "initial_state = \"start " (if (string=? (vector-ref EN 10) "-") "" (string-append (vector-ref EN 10) "/")) "forwarder.wisp\\nreport " (self) " " token "\"\n"
       "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" (vector-ref EN 2) "\"]\n"
-      "[[handler]]\ntype = \"message-server\"\n"
+      "[[handler]]\ntype = \"message-server\"\nsenders = [\"spawner\"]\n"
       "[[handler]]\ntype = \"timer\"\n"
       "[[handler]]\ntype = \"lifecycle\"\n"
       "[[handler]]\ntype = \"keys\"\nkeys = []\n"
-      "[[handler]]\ntype = \"process\"\nallowed_programs = []\nmax_processes = 0\n")))
+      "[[handler]]\ntype = \"process\"\nallowed_programs = []\nmax_processes = 0\n"
+      ; no filesystem and no runtime (0337): with no filesystem block a forwarder kept the node's
+      ; handler and its grant (fern, field-node docs/FIELD.md); its policy allows no path
+      "[permission_policy.file_system]\ntype = \"restrict\"\n"
+      "config = { read = false, write = false, execute = false, allowed_paths = [], write_paths = [] }\n"
+      "[permission_policy.runtime]\ntype = \"disallow\"\n")))
   (define field-sub-manifest (lambda (token) (if (string=? (vector-ref EN 9) "") (manifest token) (package-manifest token))))
   ; spawn a forwarder -> spawn-actor's result: from an inline manifest in package mode; in file mode
   ; from a manifest file, deleted once spawned, after checking the code it runs (lux)

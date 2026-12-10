@@ -41,7 +41,9 @@ KEYS=$PKG
 sp=$("$TR" -p "$P" new subpkg)
 "$TR" -p "$P" eval "$sp" '(require subscribe "vendor/field/subscribe.wisp")' >/dev/null
 "$TR" -p "$P" eval "$sp" "(field-subscribe-package \"127.0.0.1:$N\" \"/no/package.wasm\" \"-\")" >/dev/null
-unpkg() { python3 -c "import sys; s=sys.stdin.read(); print('\n'.join('package = \"built-in\"' if l.startswith('package = ') else l for l in s.splitlines()) + '\n[[handler]]\ntype = \"filesystem\"\npath = \"x\"')"; }
+# Its file policy (no path, 0337) goes too, so the built-in actor can read its probe; what that
+# policy refuses is tests/test-children-grants'
+unpkg() { python3 -c "import sys; s=sys.stdin.read().replace('[permission_policy.file_system]\ntype = \"restrict\"\nconfig = { read = false, write = false, execute = false, allowed_paths = [], write_paths = [] }\n', ''); print('\n'.join('package = \"built-in\"' if l.startswith('package = ') else l for l in s.splitlines()) + '\n[[handler]]\ntype = \"filesystem\"\npath = \"x\"')"; }
 "$TR" -p "$P" eval "$s" "(field-package-door-manifest \"127.0.0.1:$N\" \"/no/package.wasm\" \"-\" \"$TOK\")" | unpkg > "$T/pkg-door.toml"
 # its report line names subpkg's session; the probes report to $s, as every other case's do
 "$TR" -p "$P" eval "$sp" "(field-sub-manifest \"$TOK\")" | unpkg \

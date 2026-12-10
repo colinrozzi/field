@@ -10,6 +10,24 @@ rules, the protocol and server, the peer, the gate and the client. Services kept
 Versions are git tags, never moved once pushed. A consumer pins one by tag **and** commit (and,
 fetched over HTTP, by sha256 of each file it requires), not by tag alone.
 
+## Unreleased
+
+- **Fix: the package's door and forwarders no longer hold the node's filesystem** (0337; fern found
+  it on field-node, lux confirmed). Their package-mode manifests had no filesystem block, and a
+  child without a block keeps its spawner's handler and grant, so each door and forwarder could
+  read and write the store. Each now states a file policy that allows no path (their code is the
+  package's own). Every door and forwarder manifest, file mode too, also states the rest:
+  `[permission_policy.runtime] type = "disallow"` and message-server `senders = ["spawner"]` (they
+  take messages from the node only, 0281), beside the tcp, process and keys blocks they had.
+  Lifecycle keeps the node's monitor gate on purpose: it can only narrow, and without it the door
+  says it can't link (test-boot). The runtime wasn't inherited (a control capability, granted only
+  by a policy), so stating it changes nothing at run time.
+- tests/test-children-grants: every child manifest template states its filesystem, runtime,
+  senders, tcp, process and keys, and package/*.toml their filesystem and the rest; a probe package
+  under the package-mode door's and forwarder's manifests, spawned by a session holding the whole
+  filesystem, can't read or write a file or spawn, and with the file policy taken out the same
+  probe reads and writes (as v0.1.40's did).
+
 ## v0.1.41 — 2026-12-10
 
 - **The gate caps its connections, per source and in total** (0342; sorrel; lux): a connection is
