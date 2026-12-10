@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# tests/test-children-grants — no child keeps a grant by leaving its block out (0337). A child
+# without a block keeps its spawner's grant: v0.1.40's package-mode door and forwarders had no
+# filesystem block, so each held the node's filesystem and could read and write the store (fern,
+# field-node docs/FIELD.md; lux 12-09), as the door once held the node's key (12-05).
+#   - every manifest template the node spawns from (the door and the forwarder, file mode and
+#     package mode) states its filesystem, runtime, message-server senders, tcp, process and keys
+#   - package/*.toml state their filesystem (a handler and a file policy) and the rest too
+#   - package mode, run: a probe package under the door's and the forwarder's inline manifests,
+#     spawned by a session that holds the whole filesystem and the runtime, can't read or write a
+#     file or spawn; with the file policy taken out the same probe reads and writes, so the check
+#     is the policy's
+#   tests/test-children-grants   (THEATER_REPL; the run needs bundle and the key handler, v0.1.65+)
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); TR=${THEATER_REPL:-theater-repl}
+free() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+T=$(mktemp -d); P=$(free); N=$(free)
+trap '"$TR" -p "$P" down >/dev/null 2>&1; [ -n "${KEEP:-}" ] || rm -rf "${T:?}"' EXIT
+mkdir -p "$T/root/vendor/field" "$T/keys"; cp "$H"/*.wisp "$T/root/vendor/field/"
+printf '[filesystem]\nroot = "%s"\n[keys]\ndir = "%s"\n' "$T/root" "$T/keys" > "$T/config.toml"
+"$TR" -p "$P" --config "$T/config.toml" serve > "$T/daemon.log" 2>&1 &
+for i in $(seq 1 40); do "$TR" -p "$P" list >/dev/null 2>&1 && break; sleep 0.25; done
+s=$("$TR" -p "$P" new probe)
+ev() { "$TR" -p "$P" eval "$s" "$1" 2>&1; }
+ev '(msg-register)' >/dev/null; ev '(define on-message (lambda (e) (bytes->string (car e))))' >/dev/null
+TOK=0123456789abcdef0123456789abcdef
+# the templates, as the node writes them: file mode from server.wisp's session, package mode's
+# forwarder from subscribe.wisp in a session of its own (requiring it beside server.wisp clashes)
+ev '(require server "vendor/field/server.wisp")' >/dev/null
+ev "(field-door-manifest \"$T/root\" \"$TOK\" \"127.0.0.1:$N\")" > "$T/door.toml"
+sf=$("$TR" -p "$P" new subfile)
+"$TR" -p "$P" eval "$sf" '(require subscribe "vendor/field/subscribe.wisp")' >/dev/null
+"$TR" -p "$P" eval "$sf" "(field-subscribe-enable \"$T/root\" \"127.0.0.1:$N\" \"vendor/field\")" >/dev/null
+"$TR" -p "$P" eval "$sf" "(field-sub-manifest \"$TOK\")" > "$T/fwd.toml"
+ev "(field-package-door-manifest \"127.0.0.1:$N\" \"$T/probe.wasm\" \"-\" \"$TOK\")" > "$T/pkg-door.toml"
+sp=$("$TR" -p "$P" new subpkg)
+"$TR" -p "$P" eval "$sp" '(require subscribe "vendor/field/subscribe.wisp")' >/dev/null
+"$TR" -p "$P" eval "$sp" "(field-subscribe-package \"127.0.0.1:$N\" \"$T/probe.wasm\" \"-\")" >/dev/null
+"$TR" -p "$P" eval "$sp" "(field-sub-manifest \"$TOK\")" > "$T/pkg-fwd.toml"
+fails=0
+python3 -I - "$T" "$H"/package/*.toml <<'PY' || fails=$((fails + 1))
+import sys, tomllib
+T, pkgs = sys.argv[1], sys.argv[2:]
+bad = 0
+def check(name, cond, info=""):
+    global bad
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"  ({info})"))
+    if not cond: bad += 1
+def load(path):
+    try: return tomllib.load(open(path, "rb"))
+    except Exception as e: return {"error": str(e)}
+def handler(m, t): return next((h for h in m.get("handler", []) if h.get("type") == t), None)
+def policy(m, k): return m.get("permission_policy", {}).get(k)
+for name in ("door", "fwd", "pkg-door", "pkg-fwd"):
+    m = load(f"{T}/{name}.toml"); pkg = name.startswith("pkg")
+    check(f"{name}: parses", "error" not in m, m.get("error"))
+    fs, fsp = handler(m, "filesystem"), policy(m, "file_system")
+    if pkg:   # no file at all: no handler of its own, a policy that allows no path
+        c = (fsp or {}).get("config", {})
+        check(f"{name}: its filesystem stated: a policy allowing no path, read and write false",
+              fs is None and fsp and fsp.get("type") == "restrict" and c.get("allowed_paths") == []
+              and c.get("write_paths") == [] and c.get("read") is False and c.get("write") is False, fsp)
+    else:     # its own directory, read only, its code (and door.conf)
+        c = (fsp or {}).get("config", {})
+        check(f"{name}: its filesystem stated: its own directory, a read-only policy",
+              fs and fs.get("path") and fsp and c.get("write") is False and c.get("write_paths") == [], (fs, fsp))
+    check(f"{name}: no runtime (policy disallow)", (policy(m, "runtime") or {}).get("type") == "disallow", policy(m, "runtime"))
+    check(f"{name}: messages from its spawner only (senders)", (handler(m, "message-server") or {}).get("senders") == ["spawner"], handler(m, "message-server"))
+    t = handler(m, "tcp") or {}
+    check(f"{name}: tcp stated, no connect, listen on the door's address only",
+          t.get("allowed_connect") == [] and isinstance(t.get("allowed_listen"), list) and len(t["allowed_listen"]) == 1, t)
+    check(f"{name}: no process", (handler(m, "process") or {}).get("allowed_programs") == [], handler(m, "process"))
+    k = handler(m, "keys" if pkg else "wisp-crypto") or {}
+    check(f"{name}: no key", k.get("keys") == [], k)
+    # lifecycle's monitor gate is the node's on purpose: it can only narrow, the child needs it to
+    # link, and without it the door says so (tests/test-boot); a monitor = true here would refuse
+    # the spawn instead
+    check(f"{name}: lifecycle stated", handler(m, "lifecycle") is not None, handler(m, "lifecycle"))
+for path in pkgs:
+    m = load(path); n = path.rsplit("/", 1)[-1]
+    check(f"{n}: parses", "error" not in m, m.get("error"))
+    check(f"{n}: its filesystem stated (a handler and a file policy)", handler(m, "filesystem") and policy(m, "file_system"), path)
+    check(f"{n}: its runtime stated (a policy)", policy(m, "runtime") is not None)
+    check(f"{n}: message-server senders stated", "senders" in (handler(m, "message-server") or {}))
+    for t in ("tcp", "process", "keys"):
+        check(f"{n}: {t} stated", handler(m, t) is not None)
+sys.exit(1 if bad else 0)
+PY
+# package mode, run: a probe package bundled against the node's manifest template (so it imports
+# what the node's package does), started under each inline manifest with its own start file
+if ! "$TR" bundle --help >/dev/null 2>&1; then echo "skip the run (this theater-repl has no bundle)"
+else "$H/tests/has-key-handler" "$TR"; case $? in
+  0) RUN=1 ;; 2) RUN=0; echo "skip the run (needs the key handler, wisp #178)" ;;
+  *) echo "test-children-grants: FAILED (can't tell whether this theater-repl has the key handler)"; exit 1 ;; esac
+fi
+if [ "${RUN:-0}" = 1 ]; then
+  echo secret > "$T/root/secret"; ME=$(ev '(self)' | tr -d '"')
+  mkdir -p "$T/pkg"
+  cat > "$T/pkg/probe.wisp" <<'W'
+(msg-send (start-arg "to") (string-append "probe "
+  (match (fs-read-text "secret") ((ok v) "read") ((err e) "refused")) " "
+  (match (fs-write "probe-wrote" "x") ((ok v) "wrote") ((err e) "refused")) " "
+  (match (spawn-actor "inline:name = \"c\"\nversion = \"0.1.0\"\npackage = \"built-in\"\n") ((ok a) "spawned") ((err e) "refused"))))
+W
+  sed -e "s|@PACKAGE@|$T/probe.wasm|g" -e "s|@KEY@|t|g" -e "s|@LISTEN@|127.0.0.1:$N|g" -e "s|@STATE@|$T/root|g" -e "s|@DIR@|store|g" \
+    "$H/package/field-node.toml" > "$T/node.toml"
+  "$TR" bundle --manifest "$T/node.toml" "$T/probe" "$T/pkg" probe.wisp >/dev/null 2>&1 \
+    || { echo "test-children-grants: FAILED (bundle the probe)"; exit 1; }
+  check() { if [ "$2" = 1 ]; then echo "ok   $1"; else echo "FAIL $1  (${3:-})"; fails=$((fails + 1)); fi; }
+  run() {   # run MANIFEST -> the probe's report
+    local before after; before=$("$TR" -p "$P" read "$s" --after 0 | wc -l)
+    rm -f "$T/root/probe-wrote"
+    # the probe's own start file; it messages its report to the session (its spawner)
+    sed -e "s|^initial_state = .*|initial_state = \"start probe.wisp\\\\narg to $ME\"|" "$1" > "$T/run.toml"
+    ev "(spawn-actor \"$T/run.toml\")" >/dev/null
+    for i in $(seq 1 20); do
+      after=$("$TR" -p "$P" read "$s" --after 0 | tail -n +"$((before + 1))")
+      [ -n "$after" ] && break; sleep 0.25
+    done
+    sleep 0.5
+    "$TR" -p "$P" read "$s" --after 0 | tail -n +"$((before + 1))" | grep -o "probe [a-z]* [a-z]* [a-z]*" | tail -1; }
+  for m in pkg-door pkg-fwd; do
+    got=$(run "$T/$m.toml")
+    check "$m: a child under it can't read or write a file, or spawn" "$([ "$got" = "probe refused refused refused" ] && echo 1)" "$got"
+    python3 -c "
+import sys; s = open(sys.argv[1]).read()
+b = '[permission_policy.file_system]\ntype = \"restrict\"\nconfig = { read = false, write = false, execute = false, allowed_paths = [], write_paths = [] }\n'
+assert b in s; open(sys.argv[2], 'w').write(s.replace(b, ''))" "$T/$m.toml" "$T/$m-open.toml" 2>/dev/null || { check "$m: its file policy as written" 0; continue; }
+    # the runtime isn't inherited (a control capability, granted only by a policy that states it:
+    # theater_runtime.rs create_handler_registry_for_manifest; seen on v0.1.87, 12-10), so it is
+    # refused either way; the disallow states it
+    got=$(run "$T/$m-open.toml")
+    check "$m: without its file policy the same probe reads and writes the spawner's files (it inherits)" "$([ "$got" = "probe read wrote refused" ] && echo 1)" "$got"
+  done
+fi
+[ $fails = 0 ] && echo "test-children-grants: ok" || { echo "test-children-grants: FAILED"; exit 1; }

@@ -434,13 +434,18 @@
       "[permission_policy.file_system]\ntype = \"restrict\"\n"
       "config = { read = true, write = false, allowed_paths = [\"/door.wisp\", \"/door.conf\"], write_paths = [], execute = false }\n"
       "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" addr "\"]\nmax_connections = " (num->str DOOR-CONNS) "\n"
-      "[[handler]]\ntype = \"message-server\"\n"
+      ; messages from the node only (it takes "ready" and "seen" from its spawner, 0281)
+      "[[handler]]\ntype = \"message-server\"\nsenders = [\"spawner\"]\n"
       "[[handler]]\ntype = \"timer\"\n"
+      ; lifecycle keeps the node's monitor gate (it can only narrow): the door needs it to link, and
+      ; when the node lacks it the door says so (door.wisp; tests/test-boot)
       "[[handler]]\ntype = \"lifecycle\"\n"
       ; no signing key and no process: a child without a block keeps its spawner's grant, the
       ; node's (its store key; df, which the store runs before keeping a blob) (lux, 12-05)
       "[[handler]]\ntype = \"wisp-crypto\"\nkeys = []\n"
       "[[handler]]\ntype = \"process\"\nallowed_programs = []\nmax_processes = 0\n"
+      ; no runtime, stated (an absent policy grants none either: a control capability; 0337)
+      "[permission_policy.runtime]\ntype = \"disallow\"\n"
       "[[handler]]\ntype = \"filesystem\"\npath = \"" root "/" (field-dir) "-door\"\n")))
   (define field-door-manifest (lambda (root token addr) (door-manifest root token addr)))
   (define field-node-serve (lambda (store addr root fdir)
@@ -476,7 +481,8 @@
   ; package (node.wisp): its door and forwarders run the same package's door.wisp and forwarder.wisp
   ; (under src; - for the package's root), from inline manifests, with no filesystem and no signing key; the door gets its
   ; node and address as start args, not door.conf. Nothing is written but the store.
-  ; the door's inline manifest in package mode: no filesystem, no signing key, no process. A package
+  ; the door's inline manifest in package mode: no filesystem, no signing key, no process, no runtime,
+  ; messages from the node only, every one stated (tests/test-children-grants). A package
   ; runs on the key handler (theater:simple/keys, wisp #178), where wisp-crypto doesn't exist: keys = []
   ; states it (an absent block means none there too, but each child states every capability: PLAN,
   ; lux); process is still inherited, so it says max_processes = 0 (0307)
@@ -486,11 +492,17 @@
       "initial_state = \"start " (if (string=? src "-") "" (string-append src "/")) "door.wisp\\nreport " (self) " " token
         "\\narg node " (self) "\\narg addr " addr "\"\n"
       "[[handler]]\ntype = \"tcp\"\nallowed_connect = []\nallowed_listen = [\"" addr "\"]\nmax_connections = " (num->str DOOR-CONNS) "\n"
-      "[[handler]]\ntype = \"message-server\"\n"
+      "[[handler]]\ntype = \"message-server\"\nsenders = [\"spawner\"]\n"
       "[[handler]]\ntype = \"timer\"\n"
       "[[handler]]\ntype = \"lifecycle\"\n"
       "[[handler]]\ntype = \"keys\"\nkeys = []\n"
-      "[[handler]]\ntype = \"process\"\nallowed_programs = []\nmax_processes = 0\n")))
+      "[[handler]]\ntype = \"process\"\nallowed_programs = []\nmax_processes = 0\n"
+      ; no filesystem and no runtime (0337): with no filesystem block the door kept the node's
+      ; handler and its grant, so it could read and write the store (fern, field-node docs/FIELD.md).
+      ; The package needs no file, so its policy allows no path; the runtime is disallowed
+      "[permission_policy.file_system]\ntype = \"restrict\"\n"
+      "config = { read = false, write = false, execute = false, allowed_paths = [], write_paths = [] }\n"
+      "[permission_policy.runtime]\ntype = \"disallow\"\n")))
   (define field-package-serve (lambda (store addr pkg src)
     (begin
       (field-start store)
